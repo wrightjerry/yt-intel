@@ -15,8 +15,10 @@ This is **not** a generic analytics dashboard. It does not claim CTR, retention,
 | **Phase 3A — Comment ingest** | Done | YouTube Data API threads + replies, coverage, Collect tab. |
 | **Phase 3B — Classify** | Done | Claude Haiku labels stored comments (7 labels). **Audience → Insights**. |
 | **Phase 3C — Demand** | Done | Voyage `voyage-4` embeddings, channel-level clusters, demand scores. **Audience → Demand**. Still not “make this video.” |
-| **Phase 4A — Content spine** | Done | Frameworks Analyze tab: eligible transcripts → chunk cache + analysis runs (no LLM yet). |
-| **Phase 4B–4D** | Not started | Structure / Cohorts / Titles. |
+| **Phase 4A — Content spine** | Done | Frameworks Analyze tab: eligible transcripts → chunk cache + analysis runs. |
+| **Phase 4B — Structure** | Done | LLM extract sections/hooks/archetype; Structure tab. |
+| **Phase 4C — Cohorts** | Done | Breakout/Normal/Under structure board + Compare. |
+| **Phase 4D — Titles** | Done | Deterministic title formulas + alignment board on Frameworks → Titles. |
 | **Phase 5+** | Not started | Thumbnails, cross-channel, opportunity engine. |
 
 YouTube daily quota lives on **Competitors** (`/`). Fetch and Classify are separate buttons on Audience Collect.

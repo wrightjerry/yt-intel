@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.content.analysis import ANALYSIS_VERSION
 from app.content.cohorts import build_cohorts_board
+from app.content.titles_board import build_titles_board
 from app.content.pipeline import (
     clear_settled_analyze_jobs,
     cohort15_video_ids,
@@ -37,6 +38,9 @@ from app.schemas import (
     FrameworkCohortsOut,
     FrameworkCohortVideoRow,
     FrameworkCoverage,
+    FrameworkTitlesColumn,
+    FrameworkTitlesOut,
+    FrameworkTitlesVideoRow,
     FrameworkStructureDetail,
     FrameworkStructureListRow,
     FrameworkStructureSectionOut,
@@ -79,6 +83,31 @@ def frameworks_cohorts(channel_id: str, db: Session = Depends(get_db)):
     return FrameworkCohortsOut(
         channel_id=raw["channel_id"],
         prompt_version=raw["prompt_version"],
+        cohorts=cohorts,
+    )
+
+
+@router.get("/channels/{channel_id}/frameworks/titles", response_model=FrameworkTitlesOut)
+def frameworks_titles(channel_id: str, db: Session = Depends(get_db)):
+    channel = db.get(Channel, channel_id)
+    if not channel:
+        raise HTTPException(404, "Channel not found")
+    raw = build_titles_board(db, channel.id)
+    cohorts: dict[str, FrameworkTitlesColumn] = {}
+    for key, col in raw["cohorts"].items():
+        cohorts[key] = FrameworkTitlesColumn(
+            n=col["n"],
+            top_formula=col["top_formula"],
+            top_formula_share=col["top_formula_share"],
+            alignment_rate=col["alignment_rate"],
+            mismatch_n=col["mismatch_n"],
+            median_title_words=col["median_title_words"],
+            question_rate=col["question_rate"],
+            videos=[FrameworkTitlesVideoRow(**v) for v in col["videos"]],
+        )
+    return FrameworkTitlesOut(
+        channel_id=raw["channel_id"],
+        formula_version=raw["formula_version"],
         cohorts=cohorts,
     )
 

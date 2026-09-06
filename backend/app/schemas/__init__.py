@@ -511,3 +511,32 @@ class FrameworkCohortsOut(BaseModel):
     prompt_version: str
     cohorts: dict[str, FrameworkCohortColumn]
 
+
+class FrameworkTitlesVideoRow(BaseModel):
+    id: str
+    title: str
+    relative_performance: float | None = None
+    performance_bucket: str | None = None
+    formula: str
+    alignment: str
+    archetype: str
+    title_word_count: int | None = None
+    has_question: bool = False
+
+
+class FrameworkTitlesColumn(BaseModel):
+    n: int
+    top_formula: str | None = None
+    top_formula_share: float | None = None
+    alignment_rate: float | None = None
+    mismatch_n: int = 0
+    median_title_words: float | None = None
+    question_rate: float | None = None
+    videos: list[FrameworkTitlesVideoRow] = Field(default_factory=list)
+
+
+class FrameworkTitlesOut(BaseModel):
+    channel_id: str
+    formula_version: str
+    cohorts: dict[str, FrameworkTitlesColumn]
+

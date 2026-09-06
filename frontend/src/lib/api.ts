@@ -371,6 +371,39 @@ export type FrameworkCohortsOut = {
   };
 };
 
+export type FrameworkTitlesVideoRow = {
+  id: string;
+  title: string;
+  relative_performance: number | null;
+  performance_bucket: string | null;
+  formula: string;
+  alignment: string;
+  archetype: string;
+  title_word_count: number | null;
+  has_question: boolean;
+};
+
+export type FrameworkTitlesColumn = {
+  n: number;
+  top_formula: string | null;
+  top_formula_share: number | null;
+  alignment_rate: number | null;
+  mismatch_n: number;
+  median_title_words: number | null;
+  question_rate: number | null;
+  videos: FrameworkTitlesVideoRow[];
+};
+
+export type FrameworkTitlesOut = {
+  channel_id: string;
+  formula_version: string;
+  cohorts: {
+    breakout: FrameworkTitlesColumn;
+    normal: FrameworkTitlesColumn;
+    under: FrameworkTitlesColumn;
+  };
+};
+
 export type FrameworkVideoRow = {
   id: string;
   youtube_video_id: string;
@@ -519,6 +552,7 @@ export const api = {
     request<{ enqueued: number; job_ids: string[] }>(`/api/channels/${id}/comments/demand`, { method: "POST" }),
   frameworksCoverage: (id: string) => request<FrameworkCoverage>(`/api/channels/${id}/frameworks/coverage`),
   frameworksCohorts: (id: string) => request<FrameworkCohortsOut>(`/api/channels/${id}/frameworks/cohorts`),
+  frameworksTitles: (id: string) => request<FrameworkTitlesOut>(`/api/channels/${id}/frameworks/titles`),
   frameworksVideos: (id: string) => request<FrameworkVideoRow[]>(`/api/channels/${id}/frameworks/videos`),
   frameworksStructureVideos: (id: string) =>
     request<FrameworkStructureListRow[]>(`/api/channels/${id}/frameworks/structure/videos`),

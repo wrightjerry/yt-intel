@@ -209,7 +209,7 @@ The UI must not present a derived column as a YouTube metric.
 | Phase 3C demand (Voyage `voyage-4`, JSONB embeddings, channel clusters, A-split Demand tab) | Built |
 | Phase 4A content analysis spine (Frameworks Analyze, chunk runs, no LLM) | Built |
 | Phase 4B structure extraction (LLM sections/hooks/archetype + Structure tab) | Built |
-| Phase 4C–4D cohorts / titles | Not built |
+| Phase 4C–4D cohorts / titles | Built |
 | Phase 5 thumbnails | Not built |
 | Phase 6–7 cross-channel / opportunity scoring | Not built |
 

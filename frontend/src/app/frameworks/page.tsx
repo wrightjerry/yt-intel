@@ -14,6 +14,7 @@ import {
 import { ChannelAvatar } from "@/components/ChannelAvatar";
 import { fmtDate, fmtDuration, fmtInt, fmtRatio, fmtTimestamp, qualityClass } from "@/lib/format";
 import { CohortsPanel } from "./CohortsPanel";
+import { TitlesPanel } from "./TitlesPanel";
 
 type Tab = "analyze" | "structure" | "cohorts" | "titles";
 type CohortFilter = "all" | "breakout" | "normal" | "under";
@@ -268,7 +269,7 @@ function FrameworksPage() {
                 ["analyze", "Analyze", false],
                 ["structure", "Structure", false],
                 ["cohorts", "Cohorts", false],
-                ["titles", "Titles", true],
+                ["titles", "Titles", false],
               ] as const
             ).map(([key, label, soon]) => (
               <button
@@ -434,11 +435,7 @@ function FrameworksPage() {
 
           {tab === "cohorts" && <CohortsPanel channelId={channelId} />}
 
-          {tab === "titles" && (
-            <p className="border border-line px-4 py-8 text-sm text-mute">
-              Titles unlocks in 4D — formula and alignment intelligence.
-            </p>
-          )}
+          {tab === "titles" && <TitlesPanel channelId={channelId} />}
         </>
       )}
     </div>

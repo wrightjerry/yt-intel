@@ -1,7 +1,7 @@
 # Phase 4D — Titles (design)
 
 Date: 2026-09-05  
-Status: design approved — awaiting user review of this file  
+Status: approved  
 Parent: Phase 4 hybrid UI · after 4C cohorts  
 Pattern twin: `docs/superpowers/specs/2026-09-05-phase4c-cohorts-design.md`
 
@@ -44,7 +44,7 @@ Turn structured videos’ **titles** into **channel-level packaging patterns** a
 Closed set. Classify each title with **first-match** rules. **Match order is normative** (do not reorder without bumping `formula_version`):
 
 1. `every_level` — case-insensitive `every level of` **or** `every level`
-2. `pov_i` — title starts with word-boundary `I`, `I've`, `I'm`, or `My`
+2. `pov_i` — title starts with word-boundary `I`, `I've`, `I'm`, `My`, or `POV` (Willie-style packaging)
 3. `how_to` — `how to` / `the way to` / `ways to` (**before** `question`, so “How to …” is not labeled `question`)
 4. `number_list` — leading digit **or** `\d+\s+(things|ways|levels|types|steps|reasons|secrets)`
 5. `exposed_warning` — title-scoped lexicon: exposed, warning, scandal, scam, fraud, truth about, dark side, collapse
