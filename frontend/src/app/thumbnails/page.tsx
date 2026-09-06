@@ -6,15 +6,21 @@ import {
   api,
   type ChannelListItem,
   type ThumbnailCoverage,
+  type ThumbnailInspectDetail,
+  type ThumbnailInspectListRow,
   type ThumbnailVideoRow,
   type TranscriptJob,
 } from "@/lib/api";
 import { ChannelAvatar } from "@/components/ChannelAvatar";
-import { fmtInt, fmtRatio } from "@/lib/format";
+import { fmtInt, fmtRatio, qualityClass } from "@/lib/format";
+import { CohortsPanel } from "./CohortsPanel";
 
 type Tab = "acquire" | "inspect" | "cohorts";
+type CohortFilter = "all" | "breakout" | "normal" | "under";
 
 const OPEN_JOB = new Set(["pending", "running", "retrying", "failed"]);
+const BREAKOUT = new Set(["strong", "major_breakout", "breakout"]);
+const UNDER = new Set(["under", "severe_under"]);
 
 function sortJobsForQueue(jobs: TranscriptJob[]): TranscriptJob[] {
   return [...jobs].sort((a, b) => {
@@ -24,6 +30,11 @@ function sortJobsForQueue(jobs: TranscriptJob[]): TranscriptJob[] {
     const rank: Record<string, number> = { running: 0, retrying: 1, pending: 2, failed: 3 };
     return (rank[a.status] ?? 9) - (rank[b.status] ?? 9);
   });
+}
+
+function jobLabel(jobType: string | undefined): string {
+  if (jobType === "analyze_thumbnail") return "analyze";
+  return "fetch";
 }
 
 export default function ThumbnailsRoute() {
@@ -68,6 +79,9 @@ function ThumbnailsPage() {
     setCoverage(cov);
     setVideos(vids);
     setJobs(j);
+    if (j.some((job) => ["pending", "running", "retrying"].includes(job.status))) {
+      setWatching(true);
+    }
   }
 
   useEffect(() => {
@@ -79,24 +93,31 @@ function ThumbnailsPage() {
     setSelected(new Set());
     setMsg(null);
     setError(null);
+    setWatching(false);
     load(channelId).catch((e) => setError(String(e)));
   }, [channelId]);
 
   useEffect(() => {
     if (!channelId || !watching) return;
+    let cancelled = false;
+    const tick = () => {
+      load(channelId).catch(() => undefined);
+    };
+    tick();
     const t = setInterval(() => {
-      load(channelId)
-        .then(() => {
-          /* keep watching while open jobs exist */
-        })
-        .catch(() => undefined);
-    }, 2000);
-    return () => clearInterval(t);
+      if (!cancelled) tick();
+    }, 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
   }, [channelId, watching]);
 
   useEffect(() => {
-    const open = jobs.some((j) => OPEN_JOB.has(j.status) && j.status !== "failed");
-    if (!open && watching) setWatching(false);
+    if (!watching) return;
+    if (!jobs.some((j) => ["pending", "running", "retrying"].includes(j.status))) {
+      setWatching(false);
+    }
   }, [jobs, watching]);
 
   const queue = useMemo(() => sortJobsForQueue(jobs), [jobs]);
@@ -123,6 +144,35 @@ function ThumbnailsPage() {
     try {
       const res = await api.acquireThumbnails(channelId, { mode: "cohort15" });
       setMsg(`Enqueued ${res.enqueued} (cohort15)`);
+      setWatching(true);
+      await load(channelId);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function analyzeSelected() {
+    if (!channelId || selected.size === 0) return;
+    setError(null);
+    try {
+      const res = await api.analyzeThumbnails(channelId, {
+        mode: "selected",
+        video_ids: [...selected],
+      });
+      setMsg(`Analyze enqueued ${res.enqueued}`);
+      setWatching(true);
+      await load(channelId);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function analyzeCohort15() {
+    if (!channelId) return;
+    setError(null);
+    try {
+      const res = await api.analyzeThumbnails(channelId, { mode: "cohort15" });
+      setMsg(`Analyze enqueued ${res.enqueued} (cohort15)`);
       setWatching(true);
       await load(channelId);
     } catch (e) {
@@ -184,8 +234,8 @@ function ThumbnailsPage() {
             {(
               [
                 ["acquire", "Acquire", false],
-                ["inspect", "Inspect", true],
-                ["cohorts", "Cohorts", true],
+                ["inspect", "Inspect", false],
+                ["cohorts", "Cohorts", false],
               ] as const
             ).map(([key, label, soon]) => (
               <button
@@ -209,8 +259,8 @@ function ThumbnailsPage() {
                 <p className="font-mono text-[11px] text-mute">
                   {coverage
                     ? `${fmtInt(coverage.eligible)} eligible · ${fmtInt(coverage.stored)} stored · ${fmtInt(
-                        coverage.missing
-                      )} missing · ${fmtInt(coverage.pending)} pending · ${fmtInt(coverage.failed)} failed`
+                        coverage.analyzed ?? 0
+                      )} analyzed · ${fmtInt(coverage.missing)} missing · ${fmtInt(coverage.pending)} pending`
                     : "Loading coverage…"}
                   {watching ? " · watching jobs…" : ""}
                 </p>
@@ -233,10 +283,19 @@ function ThumbnailsPage() {
                   </button>
                   <button
                     type="button"
-                    className="border border-line px-3 py-1.5 text-sm hover:border-amber"
-                    onClick={clearJobs}
+                    className="border border-line px-3 py-1.5 text-sm hover:border-amber disabled:opacity-40"
+                    disabled={selected.size === 0}
+                    onClick={analyzeSelected}
                   >
-                    Clear settled
+                    {selected.size === 0 ? "Analyze selected" : `Analyze selected (${selected.size})`}
+                  </button>
+                  <button
+                    type="button"
+                    title="Up to 15 stored thumbs still missing analysis."
+                    className="border border-line px-3 py-1.5 text-sm hover:border-amber"
+                    onClick={analyzeCohort15}
+                  >
+                    Analyze 15
                   </button>
                 </div>
               </div>
@@ -275,7 +334,7 @@ function ThumbnailsPage() {
                               checked={checked}
                               onChange={() => {
                                 const next = new Set(selected);
-                                if (checked) next.delete(v.id);
+                                if (next.has(v.id)) next.delete(v.id);
                                 else next.add(v.id);
                                 setSelected(next);
                               }}
@@ -284,12 +343,7 @@ function ThumbnailsPage() {
                           <td className="px-3 py-2">
                             {imgSrc ? (
                               // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={imgSrc}
-                                alt=""
-                                referrerPolicy="no-referrer"
-                                className="h-12 w-20 object-cover"
-                              />
+                              <img src={imgSrc} alt="" className="h-10 w-[72px] object-cover" />
                             ) : (
                               <span className="text-mute">—</span>
                             )}
@@ -299,7 +353,9 @@ function ThumbnailsPage() {
                           </td>
                           <td className="px-3 py-2 font-mono text-xs">{fmtRatio(v.relative_performance)}</td>
                           <td className="px-3 py-2 font-mono text-xs text-mute">{v.performance_bucket || "—"}</td>
-                          <td className="px-3 py-2 font-mono text-xs">{v.asset_status}</td>
+                          <td className={`px-3 py-2 font-mono text-xs ${qualityClass(v.asset_status)}`}>
+                            {v.asset_status}
+                          </td>
                           <td className="px-3 py-2 font-mono text-xs text-mute">
                             {v.width && v.height ? `${v.width}×${v.height}` : "—"}
                           </td>
@@ -310,44 +366,286 @@ function ThumbnailsPage() {
                 </table>
               </div>
 
-              <section className="space-y-2">
-                <h2 className="font-mono text-xs uppercase tracking-wider text-mute">Job queue</h2>
-                <div className="max-h-48 overflow-auto border border-line">
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-line font-mono text-[10px] uppercase text-mute">
-                        <th className="px-3 py-2">Status</th>
-                        <th className="px-3 py-2">Video</th>
-                        <th className="px-3 py-2">Error</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {queue.map((j) => (
-                        <tr key={j.id} className="border-b border-line/50">
-                          <td className="px-3 py-1.5 font-mono text-xs">{j.status}</td>
-                          <td className="px-3 py-1.5 text-xs">{j.video_title || j.youtube_video_id || "—"}</td>
-                          <td className="px-3 py-1.5 font-mono text-[10px] text-rust">{j.error || ""}</td>
-                        </tr>
-                      ))}
-                      {queue.length === 0 && (
-                        <tr>
-                          <td colSpan={3} className="px-3 py-3 text-mute">
-                            No jobs yet
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
+              <section className="border border-line">
+                <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
+                  <h3 className="text-sm font-medium">Job queue</h3>
+                  <button
+                    type="button"
+                    className="border border-line px-2 py-1 text-xs hover:border-amber disabled:opacity-40"
+                    disabled={!jobs.some((j) => j.status === "completed" || j.status === "failed")}
+                    onClick={clearJobs}
+                  >
+                    Clear
+                  </button>
                 </div>
+                <ul className="max-h-48 divide-y divide-line overflow-y-auto">
+                  {jobs.length === 0 && <li className="px-3 py-3 text-xs text-mute">No thumbnail jobs yet.</li>}
+                  {queue.map((j) => (
+                    <li key={j.id} className="px-3 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`font-mono text-[11px] ${qualityClass(j.status)}`}>
+                          {jobLabel(j.job_type)} · {j.status}
+                        </span>
+                        <span className="font-mono text-[10px] text-mute">
+                          {(j.progress as { stage?: string } | null)?.stage || "queued"}
+                          {j.skipped_count ? ` · ${fmtInt(j.skipped_count)} skip` : ""}
+                        </span>
+                      </div>
+                      <p className="mt-1 line-clamp-1 text-xs text-paper/80">{j.video_title || j.input_ref}</p>
+                      {j.error && <p className="mt-1 text-[11px] text-rust">{j.error}</p>}
+                    </li>
+                  ))}
+                </ul>
               </section>
             </>
           )}
 
-          {tab !== "acquire" && (
-            <p className="text-sm text-mute">Unlocks in a later Phase 5 slice.</p>
-          )}
+          {tab === "inspect" && <InspectPanel channelId={channelId} />}
+
+          {tab === "cohorts" && <CohortsPanel channelId={channelId} />}
         </>
       )}
+    </div>
+  );
+}
+
+function InspectPanel({ channelId }: { channelId: string }) {
+  const [rows, setRows] = useState<ThumbnailInspectListRow[]>([]);
+  const [filter, setFilter] = useState<CohortFilter>("all");
+  const [videoId, setVideoId] = useState("");
+  const [detail, setDetail] = useState<ThumbnailInspectDetail | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setErr(null);
+    setDetail(null);
+    setVideoId("");
+    setFilter("all");
+    setRows([]);
+    api
+      .thumbnailsInspectVideos(channelId)
+      .then((list) => {
+        if (cancelled) return;
+        setRows(list);
+        const first = list.find((r) => r.analysis_status === "analyzed") || list[0];
+        setVideoId(first?.id || "");
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setErr(e instanceof Error ? e.message : "Failed to load");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [channelId]);
+
+  useEffect(() => {
+    if (!videoId) {
+      setDetail(null);
+      return;
+    }
+    if (rows.length > 0 && !rows.some((r) => r.id === videoId)) return;
+    let cancelled = false;
+    setErr(null);
+    api
+      .thumbnailsInspect(channelId, videoId)
+      .then((d) => {
+        if (!cancelled) setDetail(d);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setErr(e instanceof Error ? e.message : "Failed to load inspect");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [channelId, videoId, rows]);
+
+  const filtered = useMemo(() => {
+    return rows.filter((r) => {
+      const b = r.performance_bucket || "";
+      if (filter === "breakout") return BREAKOUT.has(b);
+      if (filter === "normal") return b === "normal";
+      if (filter === "under") return UNDER.has(b);
+      return true;
+    });
+  }, [rows, filter]);
+
+  const chips: string[] = [];
+  if (detail?.analysis_status === "analyzed") {
+    if (detail.visible_text) chips.push(`text: ${detail.visible_text.slice(0, 40)}`);
+    if (detail.text_density) chips.push(`density ${detail.text_density}`);
+    if (detail.numbers_present) chips.push("numbers");
+    if (detail.currency_present) chips.push("currency");
+    if (detail.percent_present) chips.push("percent");
+    for (const b of detail.primary_brands || []) chips.push(b);
+    if (detail.layout) chips.push(detail.layout);
+    if (detail.primary_subject) chips.push(detail.primary_subject);
+    if (detail.primary_archetype) chips.push(detail.primary_archetype);
+  }
+
+  return (
+    <div className="space-y-3">
+      {err && <p className="text-sm text-rust">{err}</p>}
+      {loading && <p className="text-sm text-mute">Loading inspect…</p>}
+      {!loading && rows.length === 0 && (
+        <p className="border border-line px-4 py-8 text-sm text-mute">
+          No eligible videos. Acquire thumbnails on the Acquire tab first.
+        </p>
+      )}
+      {!loading && rows.length > 0 && !rows.some((r) => r.analysis_status === "analyzed") && (
+        <p className="text-sm text-mute">
+          Stored thumbs need analysis — open Acquire and run Analyze selected / Analyze 15.
+        </p>
+      )}
+
+      <div className="grid min-h-[28rem] min-w-0 grid-cols-1 overflow-hidden border border-line lg:grid-cols-[minmax(0,13.75rem)_minmax(0,1fr)_minmax(0,12.5rem)]">
+        <aside className="min-w-0 border-b border-line lg:border-b-0 lg:border-r">
+          <div className="flex flex-nowrap gap-1 overflow-x-auto border-b border-line px-2 py-2">
+            {(
+              [
+                ["all", "All"],
+                ["breakout", "Breakout"],
+                ["normal", "Normal"],
+                ["under", "Under"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key)}
+                className={`shrink-0 px-2 py-0.5 font-mono text-[10px] ${
+                  filter === key ? "border border-amber text-amber" : "border border-line text-mute"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <ul className="max-h-[min(60vh,32rem)] overflow-y-auto">
+            {filtered.map((r) => {
+              const on = r.id === videoId;
+              const dim = r.analysis_status !== "analyzed";
+              return (
+                <li key={r.id} className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setVideoId(r.id)}
+                    className={`w-full min-w-0 border-b border-line px-3 py-2 text-left ${
+                      on ? "border-l-2 border-l-amber bg-paper/5" : ""
+                    } ${dim ? "opacity-55" : ""}`}
+                  >
+                    <div className="line-clamp-2 break-words text-xs">{r.title}</div>
+                    <div className="mt-1 flex min-w-0 justify-between gap-2 font-mono text-[10px] text-mute">
+                      <span className="shrink-0">{fmtRatio(r.relative_performance)}</span>
+                      <span className="truncate">{r.analysis_status}</span>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </aside>
+
+        <div className="min-w-0 overflow-hidden border-b border-line p-4 lg:border-b-0 lg:border-r">
+          {!detail && <p className="text-sm text-mute">Select a video.</p>}
+          {detail && (
+            <>
+              <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <h2 className="break-words text-base font-medium leading-snug">{detail.title}</h2>
+                  <p className="mt-1 font-mono text-[10px] text-mute">
+                    {detail.performance_bucket || "—"} · {fmtRatio(detail.relative_performance)}
+                  </p>
+                </div>
+              </div>
+
+              {detail.asset_id ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={api.thumbnailAssetImageUrl(channelId, detail.asset_id)}
+                  alt=""
+                  className="mt-4 max-h-64 w-full object-contain bg-black/20"
+                />
+              ) : (
+                <p className="mt-4 text-sm text-mute">No stored asset — Acquire first.</p>
+              )}
+
+              {detail.analysis_status !== "analyzed" && (
+                <p className="mt-4 text-sm text-mute">
+                  Status: {detail.analysis_status}. Run Analyze on Acquire to fill this panel.
+                </p>
+              )}
+
+              {detail.analysis_status === "analyzed" && (
+                <div className="mt-4 flex flex-wrap gap-1.5">
+                  {[...new Set(chips)].map((c) => (
+                    <span key={c} className="border border-line px-2 py-0.5 font-mono text-[10px] text-mute">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <aside className="min-w-0 overflow-y-auto p-4">
+          {!detail || detail.analysis_status !== "analyzed" ? (
+            <p className="text-sm text-mute">Analysis details appear after Analyze.</p>
+          ) : (
+            <dl className="space-y-3 font-mono text-[11px]">
+              <div>
+                <dt className="text-mute">Emotion</dt>
+                <dd className="text-paper">
+                  {detail.primary_emotion}
+                  {detail.secondary_emotions?.length
+                    ? ` · ${detail.secondary_emotions.join(", ")}`
+                    : ""}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-mute">Conflict</dt>
+                <dd className="text-paper">{detail.visual_conflict}</dd>
+              </div>
+              <div>
+                <dt className="text-mute">Face / logo</dt>
+                <dd className="text-paper">
+                  face {detail.face_present ? `yes (${detail.face_count})` : "no"} · logo{" "}
+                  {detail.logo_present ? `yes (${detail.brand_count})` : "no"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-mute">Title ↔ thumb</dt>
+                <dd className="text-paper">{detail.title_thumb_relationship}</dd>
+              </div>
+              <div>
+                <dt className="text-mute">Confidence</dt>
+                <dd className="text-paper">
+                  {detail.confidence != null ? detail.confidence.toFixed(2) : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-mute">Evidence</dt>
+                <dd className="whitespace-pre-wrap text-paper/90">{detail.evidence_notes || "—"}</dd>
+              </div>
+              <div>
+                <dt className="text-mute">Model · cost</dt>
+                <dd className="text-paper">
+                  {detail.model || "—"}
+                  {detail.cost_usd != null ? ` · $${detail.cost_usd.toFixed(4)}` : ""}
+                </dd>
+              </div>
+            </dl>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }

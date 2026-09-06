@@ -544,6 +544,7 @@ class FrameworkTitlesOut(BaseModel):
 class ThumbnailCoverage(BaseModel):
     eligible: int
     stored: int
+    analyzed: int = 0
     missing: int
     failed: int
     unavailable: int
@@ -569,4 +570,115 @@ class ThumbnailVideoRow(BaseModel):
 class ThumbnailAcquireRequest(BaseModel):
     mode: str = Field(default="selected", description="selected | cohort15")
     video_ids: list[str] | None = None
+    force: bool = False
+
+
+class ThumbnailAnalyzeRequest(BaseModel):
+    mode: str = Field(default="selected", description="selected | cohort15")
+    video_ids: list[str] | None = None
+    force: bool = False
+
+
+class ThumbnailInspectListRow(BaseModel):
+    id: str
+    youtube_video_id: str
+    title: str
+    published_at: datetime | None
+    relative_performance: float | None
+    performance_bucket: str | None
+    analysis_status: str
+    asset_id: str | None = None
+
+
+class ThumbnailInspectDetail(BaseModel):
+    video_id: str
+    youtube_video_id: str
+    title: str
+    published_at: datetime | None
+    relative_performance: float | None
+    performance_bucket: str | None
+    analysis_status: str
+    asset_id: str | None = None
+    width: int | None = None
+    height: int | None = None
+    image_hash: str | None = None
+    version: int | None = None
+    visible_text: str | None = None
+    text_density: str | None = None
+    text_word_count: int | None = None
+    numbers_present: bool | None = None
+    currency_present: bool | None = None
+    percent_present: bool | None = None
+    face_present: bool | None = None
+    face_count: int | None = None
+    logo_present: bool | None = None
+    brand_count: int | None = None
+    primary_brands: list[str] = []
+    primary_subject: str | None = None
+    secondary_subjects: list[str] = []
+    layout: str | None = None
+    split_screen: bool | None = None
+    visual_conflict: str | None = None
+    primary_emotion: str | None = None
+    secondary_emotions: list[str] = []
+    primary_archetype: str | None = None
+    secondary_archetype: str | None = None
+    title_thumb_relationship: str | None = None
+    confidence: float | None = None
+    evidence_notes: str | None = None
+    model: str | None = None
+    prompt_version: str | None = None
+    cost_usd: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class ThumbnailCohortVideoRow(BaseModel):
+    id: str
+    title: str
+    relative_performance: float | None = None
+    performance_bucket: str | None = None
+    asset_id: str | None = None
+    face_present: bool = False
+    logo_present: bool = False
+    numbers_present: bool = False
+    currency_present: bool = False
+    text_word_count: int = 0
+    text_density: str | None = None
+    primary_archetype: str | None = None
+    layout: str | None = None
+    primary_emotion: str | None = None
+    visual_conflict: str | None = None
+    title_thumb_relationship: str | None = None
+    overlap_score: float = 0.0
+    visible_text: str | None = None
+
+
+class ThumbnailCohortColumn(BaseModel):
+    n: int
+    face_rate: float | None = None
+    logo_rate: float | None = None
+    number_rate: float | None = None
+    currency_rate: float | None = None
+    median_text_words: float | None = None
+    top_text_density: str | None = None
+    top_text_density_share: float | None = None
+    top_archetype: str | None = None
+    top_archetype_share: float | None = None
+    top_layout: str | None = None
+    top_layout_share: float | None = None
+    top_emotion: str | None = None
+    top_emotion_share: float | None = None
+    conflict_rate: float | None = None
+    top_title_rel: str | None = None
+    top_title_rel_share: float | None = None
+    median_overlap: float | None = None
+    videos: list[ThumbnailCohortVideoRow] = Field(default_factory=list)
+
+
+class ThumbnailCohortsOut(BaseModel):
+    channel_id: str
+    prompt_version: str
+    model: str
+    cohorts: dict[str, ThumbnailCohortColumn]
 

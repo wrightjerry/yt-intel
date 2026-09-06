@@ -16,12 +16,10 @@ from app.content.analysis import (
 JOB_TYPE = "fetch_thumbnail"
 SOURCE = "youtube_cdn"
 
+# Keep short — ConnectTimeout × many URLs made Acquire look "stuck for minutes".
 _CDN_SUFFIXES = (
-    "maxresdefault.jpg",
-    "sddefault.jpg",
     "hqdefault.jpg",
     "mqdefault.jpg",
-    "default.jpg",
 )
 
 __all__ = [
@@ -43,6 +41,7 @@ def image_hash(data: bytes) -> str:
 
 
 def cdn_fallback_urls(youtube_video_id: str, primary_url: str | None) -> list[str]:
+    """At most 3 URLs (primary + 2 fallbacks)."""
     yid = (youtube_video_id or "").strip()
     out: list[str] = []
     seen: set[str] = set()
@@ -60,7 +59,7 @@ def cdn_fallback_urls(youtube_video_id: str, primary_url: str | None) -> list[st
     if yid:
         for suf in _CDN_SUFFIXES:
             add(f"https://i.ytimg.com/vi/{yid}/{suf}")
-    return out
+    return out[:3]
 
 
 def parse_image_meta(data: bytes) -> tuple[int, int, str]:

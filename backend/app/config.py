@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-haiku-4-5"
     anthropic_framework_model: str = ""
+    anthropic_thumbnail_model: str = ""
     content_structure_prompt_version: str = "framework_extractor_v1"
     voyage_api_key: str = ""
     voyage_embedding_model: str = "voyage-4"
@@ -60,6 +61,7 @@ class Settings(BaseSettings):
     stale_cluster_seconds: int = 3600
     stale_analyze_seconds: int = 3600
     stale_thumbnail_fetch_seconds: int = 3600
+    stale_thumbnail_analyze_seconds: int = 3600
     transcript_parser_version: str = "transcript_v1"
     content_analysis_version: str = "content_v1"
 

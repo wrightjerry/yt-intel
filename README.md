@@ -20,7 +20,8 @@ This is **not** a generic analytics dashboard. It does not claim CTR, retention,
 | **Phase 4C — Cohorts** | Done | Breakout/Normal/Under structure board + Compare. |
 | **Phase 4D — Titles** | Done | Deterministic title formulas + alignment board on Frameworks → Titles. |
 | **Phase 5A — Thumbnail acquire** | Done | Thumbnails Acquire tab: download originals into Postgres BYTEA, hash/version, CDN fallback. |
-| **Phase 5B/5C** | Not started | Vision extract / Inspect; visual cohort board. |
+| **Phase 5B — Thumbnail inspect** | Done | Vision extract (`analyze_thumbnail`) + Inspect 3-pane; Analyze selected / Analyze 15. |
+| **Phase 5C — Thumbnail cohorts** | Done | Deterministic Breakout/Normal/Under visual board + evidence images. |
 | **Phase 6+** | Not started | Cross-channel, opportunity engine. |
 
 YouTube daily quota lives on **Competitors** (`/`). Fetch and Classify are separate buttons on Audience Collect.
@@ -154,6 +155,7 @@ pytest tests/integration -q
 | Classify sits on `running` after a code save | `uvicorn --reload` killed the worker. New process reclaims the job when the old PID is dead (usually on the next poll, ~1s). Do not click Classify again while a row is `running` / `retrying`. |
 | Collect classified count frozen mid-job | Classify commits labels at the end of the job. Refresh after `completed`. |
 | Demand empty after classify | Click **Build demand** on Audience → Demand. Needs `VOYAGE_API_KEY`. Hash-skip means a second run embeds 0. |
+| Thumbnail Analyze fails immediately | Needs `ANTHROPIC_API_KEY`. Analyze uses stored Postgres bytes (no YouTube CDN). |
 
 ## Out of scope (still)
 

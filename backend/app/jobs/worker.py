@@ -17,6 +17,7 @@ from app.comments.pipeline import fetch_one as fetch_comments
 from app.comments.classify_pipeline import classify_one as classify_comments
 from app.comments.demand_pipeline import cluster_one as cluster_comments
 from app.content.pipeline import analyze_one as analyze_content
+from app.thumbnails.pipeline import analyze_one as analyze_thumbnail
 from app.thumbnails.pipeline import fetch_one as fetch_thumbnail
 
 log = get_logger("jobs.worker")
@@ -165,6 +166,7 @@ def process_one(db: Session) -> bool:
     reclaim_stale_jobs(db, settings.stale_cluster_seconds, job_type="cluster_comments")
     reclaim_stale_jobs(db, settings.stale_analyze_seconds, job_type="analyze_content")
     reclaim_stale_jobs(db, settings.stale_thumbnail_fetch_seconds, job_type="fetch_thumbnail")
+    reclaim_stale_jobs(db, settings.stale_thumbnail_analyze_seconds, job_type="analyze_thumbnail")
     job = claim_next_job(db)
     if not job:
         return False
@@ -188,6 +190,14 @@ def process_one(db: Session) -> bool:
             client.close()
     elif job.job_type == "fetch_thumbnail":
         fetch_thumbnail(db, job)
+    elif job.job_type == "analyze_thumbnail":
+        from app.comments.claude import ClaudeClient
+
+        client = ClaudeClient()
+        try:
+            analyze_thumbnail(db, job, client=client)
+        finally:
+            client.close()
     else:
         job.status = "failed"
         job.error = f"Unknown job_type {job.job_type}"

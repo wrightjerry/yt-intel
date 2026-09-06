@@ -149,17 +149,20 @@ def test_fetch_fallback_store_skip_and_version(db):
     db.refresh(video)
     assert video.thumbnail_url == primary
 
-    # same bytes → skip, no new version
-    job2 = enqueue_for_videos(db, channel.id, [video.id])[0]
+    # already stored → no enqueue unless force
+    assert enqueue_for_videos(db, channel.id, [video.id]) == []
+
+    # force + same bytes → hash-skip, no new version
+    job2 = enqueue_for_videos(db, channel.id, [video.id], force=True)[0]
     fetch_one(db, job2, client=client)
     db.refresh(job2)
     assert job2.status == "completed"
     assert (job2.progress or {}).get("skipped_count") == 1
     assert db.query(ThumbnailAsset).filter_by(video_id=video.id).count() == 1
 
-    # different bytes → version 2
+    # force + different bytes → version 2
     transport.mapping[hq] = (200, jpeg2)
-    job3 = enqueue_for_videos(db, channel.id, [video.id])[0]
+    job3 = enqueue_for_videos(db, channel.id, [video.id], force=True)[0]
     fetch_one(db, job3, client=client)
     rows = (
         db.query(ThumbnailAsset)

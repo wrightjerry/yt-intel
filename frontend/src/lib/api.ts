@@ -342,6 +342,7 @@ export type FrameworkCoverage = {
 export type ThumbnailCoverage = {
   eligible: number;
   stored: number;
+  analyzed: number;
   missing: number;
   failed: number;
   unavailable: number;
@@ -362,6 +363,110 @@ export type ThumbnailVideoRow = {
   height: number | null;
   image_hash: string | null;
   version: number | null;
+};
+
+export type ThumbnailInspectListRow = {
+  id: string;
+  youtube_video_id: string;
+  title: string;
+  published_at: string | null;
+  relative_performance: number | null;
+  performance_bucket: string | null;
+  analysis_status: string;
+  asset_id: string | null;
+};
+
+export type ThumbnailInspectDetail = {
+  video_id: string;
+  youtube_video_id: string;
+  title: string;
+  published_at: string | null;
+  relative_performance: number | null;
+  performance_bucket: string | null;
+  analysis_status: string;
+  asset_id: string | null;
+  width: number | null;
+  height: number | null;
+  image_hash: string | null;
+  version: number | null;
+  visible_text: string | null;
+  text_density: string | null;
+  text_word_count: number | null;
+  numbers_present: boolean | null;
+  currency_present: boolean | null;
+  percent_present: boolean | null;
+  face_present: boolean | null;
+  face_count: number | null;
+  logo_present: boolean | null;
+  brand_count: number | null;
+  primary_brands: string[];
+  primary_subject: string | null;
+  secondary_subjects: string[];
+  layout: string | null;
+  split_screen: boolean | null;
+  visual_conflict: string | null;
+  primary_emotion: string | null;
+  secondary_emotions: string[];
+  primary_archetype: string | null;
+  secondary_archetype: string | null;
+  title_thumb_relationship: string | null;
+  confidence: number | null;
+  evidence_notes: string | null;
+  model: string | null;
+  prompt_version: string | null;
+  cost_usd: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+};
+
+export type ThumbnailCohortVideoRow = {
+  id: string;
+  title: string;
+  relative_performance: number | null;
+  performance_bucket: string | null;
+  asset_id: string | null;
+  face_present: boolean;
+  logo_present: boolean;
+  numbers_present: boolean;
+  currency_present: boolean;
+  text_word_count: number;
+  text_density: string | null;
+  primary_archetype: string | null;
+  layout: string | null;
+  primary_emotion: string | null;
+  visual_conflict: string | null;
+  title_thumb_relationship: string | null;
+  overlap_score: number;
+  visible_text: string | null;
+};
+
+export type ThumbnailCohortColumn = {
+  n: number;
+  face_rate: number | null;
+  logo_rate: number | null;
+  number_rate: number | null;
+  currency_rate: number | null;
+  median_text_words: number | null;
+  top_text_density: string | null;
+  top_text_density_share: number | null;
+  top_archetype: string | null;
+  top_archetype_share: number | null;
+  top_layout: string | null;
+  top_layout_share: number | null;
+  top_emotion: string | null;
+  top_emotion_share: number | null;
+  conflict_rate: number | null;
+  top_title_rel: string | null;
+  top_title_rel_share: number | null;
+  median_overlap: number | null;
+  videos: ThumbnailCohortVideoRow[];
+};
+
+export type ThumbnailCohortsOut = {
+  channel_id: string;
+  prompt_version: string;
+  model: string;
+  cohorts: Record<string, ThumbnailCohortColumn>;
 };
 
 export type FrameworkCohortVideoRow = {
@@ -604,11 +709,24 @@ export const api = {
   thumbnailsJobs: (id: string) => request<TranscriptJob[]>(`/api/channels/${id}/thumbnails/jobs?limit=200`),
   clearThumbnailJobs: (id: string) =>
     request<{ cleared: number }>(`/api/channels/${id}/thumbnails/jobs/clear`, { method: "POST" }),
-  acquireThumbnails: (id: string, body: { mode: string; video_ids?: string[] }) =>
+  acquireThumbnails: (id: string, body: { mode: string; video_ids?: string[]; force?: boolean }) =>
     request<{ enqueued: number; job_ids: string[]; video_ids: string[]; mode: string }>(
       `/api/channels/${id}/thumbnails/acquire`,
       { method: "POST", body: JSON.stringify(body) }
     ),
+  analyzeThumbnails: (id: string, body: { mode: string; video_ids?: string[]; force?: boolean }) =>
+    request<{ enqueued: number; job_ids: string[]; video_ids: string[]; mode: string }>(
+      `/api/channels/${id}/thumbnails/analyze`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  thumbnailsInspectVideos: (id: string) =>
+    request<ThumbnailInspectListRow[]>(`/api/channels/${id}/thumbnails/inspect/videos`),
+  thumbnailsInspect: (id: string, videoId: string) =>
+    request<ThumbnailInspectDetail>(
+      `/api/channels/${id}/thumbnails/inspect?video_id=${encodeURIComponent(videoId)}`
+    ),
+  thumbnailsCohorts: (id: string) =>
+    request<ThumbnailCohortsOut>(`/api/channels/${id}/thumbnails/cohorts`),
   thumbnailAssetImageUrl: (channelId: string, assetId: string) =>
     `${API}/api/channels/${channelId}/thumbnails/assets/${assetId}/image`,
 };

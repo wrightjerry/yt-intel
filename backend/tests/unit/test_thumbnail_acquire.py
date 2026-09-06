@@ -15,12 +15,14 @@ def test_cdn_fallback_includes_primary_first_and_ladder():
     assert urls[0].endswith("maxresdefault.jpg")
     assert any("hqdefault.jpg" in u for u in urls)
     assert len(urls) == len(set(urls))
+    assert len(urls) <= 3
 
 
 def test_cdn_fallback_without_primary_still_has_ladder():
     urls = cdn_fallback_urls("abcdefghijk", None)
-    assert urls[0].endswith("maxresdefault.jpg")
-    assert len(urls) >= 4
+    assert urls[0].endswith("hqdefault.jpg")
+    assert len(urls) >= 1
+    assert len(urls) <= 3
 
 
 def test_parse_image_meta_jpeg():
