@@ -1,0 +1,72 @@
+"""Application settings. Secrets never have defaults."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=("../.env", ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    youtube_api_key: str = ""
+    apify_api_token: str = ""
+    apify_transcript_actor_id: str = ""
+    apify_transcript_timeout: int = 180
+    apify_transcript_max_retries: int = 3
+    apify_auto_fetch_after_ingest: bool = False
+    apify_auto_fetch_max: int = 50
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4.1-mini"
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-haiku-4-5"
+    anthropic_framework_model: str = ""
+    content_structure_prompt_version: str = "framework_extractor_v1"
+    voyage_api_key: str = ""
+    voyage_embedding_model: str = "voyage-4"
+
+    database_url: str = "postgresql+psycopg://ytintel:ytintel@localhost:5433/ytintel"
+
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    cors_origins: str = "http://localhost:3000"
+
+    youtube_daily_quota: int = 10_000
+    youtube_max_playlist_pages: int = 500
+    youtube_timeout_connect: float = 10.0
+    youtube_timeout_read: float = 30.0
+    youtube_max_retries: int = 5
+
+    shorts_max_seconds: int = 60
+    min_bucket_n: int = 5
+    previous_n_min: int = 3
+    calculation_version: str = "perf_v1"
+    ingest_processing_version: str = "ingest_v1"
+
+    bucket_severe: float = 0.5
+    bucket_under: float = 0.8
+    bucket_normal: float = 1.25
+    bucket_strong: float = 2.0
+    bucket_major: float = 4.0
+
+    worker_poll_seconds: float = 1.0
+    stale_running_seconds: int = 120
+    stale_transcript_seconds: int = 600
+    stale_comment_seconds: int = 300
+    stale_classify_seconds: int = 3600
+    stale_cluster_seconds: int = 3600
+    stale_analyze_seconds: int = 3600
+    transcript_parser_version: str = "transcript_v1"
+    content_analysis_version: str = "content_v1"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

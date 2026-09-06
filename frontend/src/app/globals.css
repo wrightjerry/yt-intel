@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background: #0c0d0b;
+  background-image: radial-gradient(ellipse at top, #16180f 0%, #0c0d0b 55%);
+}
+
+@layer components {
+  .badge-fact {
+    @apply font-mono text-[10px] uppercase tracking-wider text-moss;
+  }
+  .badge-derived {
+    @apply font-mono text-[10px] uppercase tracking-wider text-amber;
+  }
+}

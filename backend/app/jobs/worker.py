@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+import os
+import threading
+from collections.abc import Callable
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db.session import get_session_factory
+from app.ingestion.pipeline import ingest_channel
+from app.logging import get_logger
+from app.models import IngestionJob
+from app.transcripts.pipeline import fetch_one as fetch_transcript
+from app.comments.pipeline import fetch_one as fetch_comments
+from app.comments.classify_pipeline import classify_one as classify_comments
+from app.comments.demand_pipeline import cluster_one as cluster_comments
+from app.content.pipeline import analyze_one as analyze_content
+
+log = get_logger("jobs.worker")
+
+_stop = threading.Event()
+_thread: threading.Thread | None = None
+
+
+def pid_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def should_reclaim_running_job(
+    progress: dict | None,
+    *,
+    my_pid: int,
+    alive: Callable[[int], bool] = pid_is_alive,
+) -> bool:
+    """True when no living process owns this running job.
+
+    uvicorn --reload kills the in-process worker. Classify can run longer than
+    stale_classify_seconds without touching updated_at, so age-based reclaim
+    either steals a live job or leaves a dead one stuck. Owner PID is the signal.
+    """
+    raw = (progress or {}).get("worker_pid")
+    try:
+        owner = int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        owner = None
+    if owner is None:
+        return True
+    if owner == my_pid:
+        return False
+    return not alive(owner)
+
+
+def stamp_worker_pid(job: IngestionJob, pid: int | None = None) -> None:
+    progress = dict(job.progress or {})
+    progress["worker_pid"] = pid if pid is not None else os.getpid()
+    job.progress = progress
+
+
+def reclaim_orphaned_running_jobs(db: Session) -> int:
+    my_pid = os.getpid()
+    n = 0
+    for job in db.query(IngestionJob).filter(IngestionJob.status == "running").all():
+        if not should_reclaim_running_job(job.progress, my_pid=my_pid):
+            continue
+        job.status = "retrying"
+        job.error = None
+        progress = dict(job.progress or {})
+        progress["resume_note"] = "Worker process died; resuming from already-stored work"
+        progress.pop("worker_pid", None)
+        job.progress = progress
+        n += 1
+    if n:
+        db.commit()
+        log.info("orphaned_jobs_reclaimed", count=n)
+    return n
+
+
+def reclaim_stale_jobs(db: Session, stale_seconds: int, *, job_type: str | None = None) -> int:
+    """Jobs left in running after a process kill still hold a playlist checkpoint.
+
+    Flip them to retrying so the worker can resume from job.progress.
+    Transcript fetches may run longer than ingest page ticks.
+    """
+    extra = ""
+    params: dict = {"secs": stale_seconds}
+    if job_type:
+        extra = " AND job_type = :job_type"
+        params["job_type"] = job_type
+    result = db.execute(
+        text(
+            f"""
+            UPDATE ingestion_jobs
+            SET status = 'retrying',
+                error = 'Stale running job reclaimed; resuming from checkpoint'
+            WHERE status = 'running'
+              AND updated_at < NOW() - CAST(:secs AS integer) * INTERVAL '1 second'
+              {extra}
+            RETURNING id
+            """
+        ),
+        params,
+    )
+    ids = result.fetchall()
+    db.commit()
+    if ids:
+        log.info("stale_jobs_reclaimed", count=len(ids))
+    return len(ids)
+
+
+def claim_next_job(db: Session) -> IngestionJob | None:
+    # Prefer short channel-refresh ingest over long LLM analyze/classify queues
+    # so "Refresh stats" is not starved behind Extract structure jobs.
+    row = db.execute(
+        text(
+            """
+            UPDATE ingestion_jobs
+            SET status = 'running'
+            WHERE id = (
+                SELECT id FROM ingestion_jobs
+                WHERE status IN ('pending', 'retrying')
+                ORDER BY
+                  CASE job_type
+                    WHEN 'ingest_channel' THEN 0
+                    WHEN 'fetch_transcript' THEN 1
+                    WHEN 'fetch_comments' THEN 2
+                    ELSE 3
+                  END,
+                  created_at
+                FOR UPDATE SKIP LOCKED
+                LIMIT 1
+            )
+            RETURNING id
+            """
+        )
+    ).first()
+    if not row:
+        return None
+    job = db.get(IngestionJob, row[0])
+    if job is not None:
+        stamp_worker_pid(job)
+    db.commit()
+    return job
+
+
+def process_one(db: Session) -> bool:
+    settings = get_settings()
+    reclaim_orphaned_running_jobs(db)
+    reclaim_stale_jobs(db, settings.stale_running_seconds, job_type="ingest_channel")
+    reclaim_stale_jobs(db, settings.stale_transcript_seconds, job_type="fetch_transcript")
+    reclaim_stale_jobs(db, settings.stale_comment_seconds, job_type="fetch_comments")
+    reclaim_stale_jobs(db, settings.stale_classify_seconds, job_type="classify_comments")
+    reclaim_stale_jobs(db, settings.stale_cluster_seconds, job_type="cluster_comments")
+    reclaim_stale_jobs(db, settings.stale_analyze_seconds, job_type="analyze_content")
+    job = claim_next_job(db)
+    if not job:
+        return False
+    if job.job_type == "ingest_channel":
+        ingest_channel(db, job)
+    elif job.job_type == "fetch_transcript":
+        fetch_transcript(db, job)
+    elif job.job_type == "fetch_comments":
+        fetch_comments(db, job)
+    elif job.job_type == "classify_comments":
+        classify_comments(db, job)
+    elif job.job_type == "cluster_comments":
+        cluster_comments(db, job)
+    elif job.job_type == "analyze_content":
+        from app.comments.claude import ClaudeClient
+
+        client = ClaudeClient()
+        try:
+            analyze_content(db, job, client=client)
+        finally:
+            client.close()
+    else:
+        job.status = "failed"
+        job.error = f"Unknown job_type {job.job_type}"
+        db.commit()
+    return True
+
+
+def worker_loop() -> None:
+    settings = get_settings()
+    factory = get_session_factory()
+    log.info("worker_started")
+    while not _stop.is_set():
+        db = factory()
+        try:
+            did = process_one(db)
+        except Exception:
+            log.exception("worker_loop_error")
+            did = False
+        finally:
+            db.close()
+        if not did:
+            _stop.wait(settings.worker_poll_seconds)
+
+
+def start_worker() -> None:
+    global _thread
+    if _thread and _thread.is_alive():
+        return
+    _stop.clear()
+    _thread = threading.Thread(target=worker_loop, name="yt-intel-worker", daemon=True)
+    _thread.start()
+
+
+def stop_worker() -> None:
+    _stop.set()
+    if _thread:
+        _thread.join(timeout=5)

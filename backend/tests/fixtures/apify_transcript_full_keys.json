@@ -1,0 +1,33 @@
+[
+  {
+    "video_id": "str",
+    "language": "str",
+    "language_code": "str",
+    "is_generated": "bool",
+    "is_translatable": "bool",
+    "translation_languages": "list:17",
+    "total_seconds": "float",
+    "timestamped": "list:942",
+    "non_timestamped": "str",
+    "source_type": "str",
+    "snippet_count": "int",
+    "duration_human": "str",
+    "url": "str",
+    "title": "str",
+    "description": "str",
+    "channel_name": "str",
+    "channel_id": "str",
+    "channel_url": "str",
+    "view_count": "int",
+    "like_count": "int",
+    "thumbnail_url": "str",
+    "tags": "list:23",
+    "categories": "list:1",
+    "availability": "str",
+    "was_live": "bool",
+    "video_duration_seconds": "int",
+    "upload_date": "str",
+    "timestamp": "str",
+    "success": "bool"
+  }
+]

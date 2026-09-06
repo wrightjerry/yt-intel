@@ -1,0 +1,36 @@
+# Byte-compiled
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtualenvs
+.venv/
+venv/
+
+# Env / secrets
+.env
+.env.local
+*.pem
+
+# Node
+node_modules/
+.next/
+out/
+frontend/.next/
+frontend/node_modules/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Data
+*.log
+backend/*.db
+
+# Superpowers brainstorm companion
+.superpowers/
