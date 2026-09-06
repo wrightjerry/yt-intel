@@ -24,6 +24,7 @@ dependencies = [
   "structlog>=24.4.0",
   "apify-client>=2.0.0",
   "pgvector>=0.3.0",
+  "Pillow>=10.0.0",
 ]
 
 [project.optional-dependencies]

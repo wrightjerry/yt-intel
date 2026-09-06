@@ -11,6 +11,7 @@ from app.models.demand import CommentCluster, CommentClusterMember, CommentEmbed
 from app.models.job import ApiRawResponse, ApiUsage, IngestionJob
 from app.models.metrics import ChannelBaseline, VideoPerformanceMetric
 from app.models.transcript import ProviderRun, Transcript, TranscriptSegment
+from app.models.thumbnail import ThumbnailAsset
 from app.models.video import Video, VideoSnapshot
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "ContentStructureSummary",
     "IngestionJob",
     "ProviderRun",
+    "ThumbnailAsset",
     "Transcript",
     "TranscriptSegment",
     "Video",

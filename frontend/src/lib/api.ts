@@ -339,6 +339,31 @@ export type FrameworkCoverage = {
   prompt_version?: string | null;
 };
 
+export type ThumbnailCoverage = {
+  eligible: number;
+  stored: number;
+  missing: number;
+  failed: number;
+  unavailable: number;
+  pending: number;
+};
+
+export type ThumbnailVideoRow = {
+  id: string;
+  youtube_video_id: string;
+  title: string;
+  thumbnail_url: string | null;
+  published_at: string | null;
+  relative_performance: number | null;
+  performance_bucket: string | null;
+  asset_status: string;
+  asset_id: string | null;
+  width: number | null;
+  height: number | null;
+  image_hash: string | null;
+  version: number | null;
+};
+
 export type FrameworkCohortVideoRow = {
   id: string;
   title: string;
@@ -574,4 +599,16 @@ export const api = {
         body: JSON.stringify(body),
       }
     ),
+  thumbnailsCoverage: (id: string) => request<ThumbnailCoverage>(`/api/channels/${id}/thumbnails/coverage`),
+  thumbnailsVideos: (id: string) => request<ThumbnailVideoRow[]>(`/api/channels/${id}/thumbnails/videos`),
+  thumbnailsJobs: (id: string) => request<TranscriptJob[]>(`/api/channels/${id}/thumbnails/jobs?limit=200`),
+  clearThumbnailJobs: (id: string) =>
+    request<{ cleared: number }>(`/api/channels/${id}/thumbnails/jobs/clear`, { method: "POST" }),
+  acquireThumbnails: (id: string, body: { mode: string; video_ids?: string[] }) =>
+    request<{ enqueued: number; job_ids: string[]; video_ids: string[]; mode: string }>(
+      `/api/channels/${id}/thumbnails/acquire`,
+      { method: "POST", body: JSON.stringify(body) }
+    ),
+  thumbnailAssetImageUrl: (channelId: string, assetId: string) =>
+    `${API}/api/channels/${channelId}/thumbnails/assets/${assetId}/image`,
 };

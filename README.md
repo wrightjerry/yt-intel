@@ -19,7 +19,9 @@ This is **not** a generic analytics dashboard. It does not claim CTR, retention,
 | **Phase 4B — Structure** | Done | LLM extract sections/hooks/archetype; Structure tab. |
 | **Phase 4C — Cohorts** | Done | Breakout/Normal/Under structure board + Compare. |
 | **Phase 4D — Titles** | Done | Deterministic title formulas + alignment board on Frameworks → Titles. |
-| **Phase 5+** | Not started | Thumbnails, cross-channel, opportunity engine. |
+| **Phase 5A — Thumbnail acquire** | Done | Thumbnails Acquire tab: download originals into Postgres BYTEA, hash/version, CDN fallback. |
+| **Phase 5B/5C** | Not started | Vision extract / Inspect; visual cohort board. |
+| **Phase 6+** | Not started | Cross-channel, opportunity engine. |
 
 YouTube daily quota lives on **Competitors** (`/`). Fetch and Classify are separate buttons on Audience Collect.
 

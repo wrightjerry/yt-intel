@@ -540,3 +540,33 @@ class FrameworkTitlesOut(BaseModel):
     formula_version: str
     cohorts: dict[str, FrameworkTitlesColumn]
 
+
+class ThumbnailCoverage(BaseModel):
+    eligible: int
+    stored: int
+    missing: int
+    failed: int
+    unavailable: int
+    pending: int
+
+
+class ThumbnailVideoRow(BaseModel):
+    id: str
+    youtube_video_id: str
+    title: str
+    thumbnail_url: str | None
+    published_at: datetime | None
+    relative_performance: float | None
+    performance_bucket: str | None
+    asset_status: str
+    asset_id: str | None = None
+    width: int | None = None
+    height: int | None = None
+    image_hash: str | None = None
+    version: int | None = None
+
+
+class ThumbnailAcquireRequest(BaseModel):
+    mode: str = Field(default="selected", description="selected | cohort15")
+    video_ids: list[str] | None = None
+

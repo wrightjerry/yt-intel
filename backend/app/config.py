@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     stale_classify_seconds: int = 3600
     stale_cluster_seconds: int = 3600
     stale_analyze_seconds: int = 3600
+    stale_thumbnail_fetch_seconds: int = 3600
     transcript_parser_version: str = "transcript_v1"
     content_analysis_version: str = "content_v1"
 
