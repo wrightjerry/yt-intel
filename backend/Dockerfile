@@ -11,7 +11,10 @@ COPY app ./app
 COPY alembic ./alembic
 COPY alembic.ini ./
 
-RUN pip install --no-cache-dir -U pip && pip install --no-cache-dir .
+# hatchling may expect a README during build
+RUN printf 'yt-intel\n' > README.md \
+    && pip install --no-cache-dir -U pip \
+    && pip install --no-cache-dir .
 
 ENV PORT=8000
 EXPOSE 8000
