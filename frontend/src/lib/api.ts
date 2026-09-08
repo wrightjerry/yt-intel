@@ -1,11 +1,41 @@
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+let cachedAccessToken: string | null = null;
+
+async function accessToken(): Promise<string | null> {
+  if (process.env.NEXT_PUBLIC_AUTH_DISABLED === "true") {
+    cachedAccessToken = null;
+    return null;
+  }
+  try {
+    const { createClient } = await import("@/lib/supabase/client");
+    const supabase = createClient();
+    const { data } = await supabase.auth.getSession();
+    cachedAccessToken = data.session?.access_token ?? null;
+    return cachedAccessToken;
+  } catch {
+    cachedAccessToken = null;
+    return null;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = await accessToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
   const res = await fetch(`${API}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+    headers,
     cache: "no-store",
   });
+  if (res.status === 401 && process.env.NEXT_PUBLIC_AUTH_DISABLED !== "true") {
+    if (typeof window !== "undefined") window.location.href = "/login";
+    throw new Error("Not authenticated");
+  }
   if (!res.ok) {
     const text = await res.text();
     throw new Error(text || `Request failed: ${res.status}`);
@@ -727,6 +757,9 @@ export const api = {
     ),
   thumbnailsCohorts: (id: string) =>
     request<ThumbnailCohortsOut>(`/api/channels/${id}/thumbnails/cohorts`),
-  thumbnailAssetImageUrl: (channelId: string, assetId: string) =>
-    `${API}/api/channels/${channelId}/thumbnails/assets/${assetId}/image`,
+  thumbnailAssetImageUrl: (channelId: string, assetId: string) => {
+    const base = `${API}/api/channels/${channelId}/thumbnails/assets/${assetId}/image`;
+    if (!cachedAccessToken) return base;
+    return `${base}?access_token=${encodeURIComponent(cachedAccessToken)}`;
+  },
 };

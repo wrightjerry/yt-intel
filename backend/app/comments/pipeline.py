@@ -128,6 +128,14 @@ def _collection(db: Session, video_id: str) -> CommentCollection | None:
     return db.query(CommentCollection).filter_by(video_id=video_id).one_or_none()
 
 
+
+def _ws_for_video(db: Session, video: Video) -> str:
+    from app.models import Channel
+    ch = db.get(Channel, video.channel_id)
+    if not ch:
+        raise ValueError(f"channel missing for video {video.id}")
+    return ch.workspace_id
+
 def enqueue_comment_job(
     db: Session,
     video: Video,
@@ -145,6 +153,7 @@ def enqueue_comment_job(
         job_type="fetch_comments",
         status="pending",
         channel_id=video.channel_id,
+        workspace_id=_ws_for_video(db, video),
         input_ref=video.youtube_video_id,
         provider="youtube",
         progress={
@@ -411,6 +420,7 @@ def fetch_one(db: Session, job: IngestionJob, client: YouTubeClient | None = Non
             record_usage(
                 db,
                 job_id=job.id,
+                workspace_id=job.workspace_id,
                 endpoint=call["endpoint"],
                 quota_units=call["quota_units"],
                 ok=call["ok"],

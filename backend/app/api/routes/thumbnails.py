@@ -6,9 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from app.auth.caps import assert_can_enqueue_job, assert_can_enqueue_thumbnail_analyze
+from app.auth.context import WorkspaceContext
+from app.auth.deps import get_workspace_context
+from app.auth.ownership import require_channel, require_video
 from app.config import get_settings
 from app.db.session import get_db
-from app.models import Channel, ThumbnailAsset, Video, VideoPerformanceMetric
+from app.models import ThumbnailAsset, Video, VideoPerformanceMetric
 from app.schemas import (
     ThumbnailAcquireRequest,
     ThumbnailAnalyzeRequest,
@@ -68,18 +72,22 @@ def _json_list(raw: str | None) -> list[str]:
 
 
 @router.get("/channels/{channel_id}/thumbnails/coverage", response_model=ThumbnailCoverage)
-def thumbnails_coverage(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def thumbnails_coverage(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     return coverage_for_channel(db, channel.id)
 
 
 @router.get("/channels/{channel_id}/thumbnails/videos", response_model=list[ThumbnailVideoRow])
-def thumbnails_videos(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def thumbnails_videos(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     model = thumbnail_model()
     videos = list_eligible_videos(db, channel.id)
     if not videos:
@@ -132,11 +140,10 @@ def thumbnails_videos(channel_id: str, db: Session = Depends(get_db)):
 def thumbnails_jobs(
     channel_id: str,
     db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
     limit: int = Query(default=40, le=200),
 ):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     jobs = list_fetch_jobs(db, channel.id, limit=limit)
     out: list[TranscriptJobOut] = []
     for job in jobs:
@@ -171,18 +178,23 @@ def thumbnails_jobs(
 
 
 @router.post("/channels/{channel_id}/thumbnails/jobs/clear")
-def thumbnails_clear_jobs(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def thumbnails_clear_jobs(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     return {"cleared": clear_settled_jobs(db, channel.id)}
 
 
 @router.post("/channels/{channel_id}/thumbnails/acquire")
-def thumbnails_acquire(channel_id: str, body: ThumbnailAcquireRequest, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def thumbnails_acquire(
+    channel_id: str,
+    body: ThumbnailAcquireRequest,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     if body.mode == "cohort15":
         video_ids = cohort15_video_ids(db, channel.id)
     elif body.mode == "selected":
@@ -193,6 +205,7 @@ def thumbnails_acquire(channel_id: str, body: ThumbnailAcquireRequest, db: Sessi
         raise HTTPException(400, "mode must be selected or cohort15")
     eligible_ids = {v.id for v in list_eligible_videos(db, channel.id)}
     video_ids = [vid for vid in video_ids if vid in eligible_ids]
+    assert_can_enqueue_job(db, ctx.workspace_id)
     jobs = enqueue_for_videos(db, channel.id, video_ids, force=body.force)
     return {
         "enqueued": len(jobs),
@@ -203,10 +216,13 @@ def thumbnails_acquire(channel_id: str, body: ThumbnailAcquireRequest, db: Sessi
 
 
 @router.post("/channels/{channel_id}/thumbnails/analyze")
-def thumbnails_analyze(channel_id: str, body: ThumbnailAnalyzeRequest, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def thumbnails_analyze(
+    channel_id: str,
+    body: ThumbnailAnalyzeRequest,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     settings = get_settings()
     if not settings.anthropic_api_key:
         raise HTTPException(400, "ANTHROPIC_API_KEY is not set")
@@ -229,6 +245,7 @@ def thumbnails_analyze(channel_id: str, body: ThumbnailAnalyzeRequest, db: Sessi
         .all()
     }
     video_ids = [vid for vid in video_ids if vid in stored_ids]
+    assert_can_enqueue_thumbnail_analyze(db, ctx.workspace_id)
     jobs = enqueue_analyze_for_videos(db, channel.id, video_ids, force=body.force)
     return {
         "enqueued": len(jobs),
@@ -242,12 +259,14 @@ def thumbnails_analyze(channel_id: str, body: ThumbnailAnalyzeRequest, db: Sessi
     "/channels/{channel_id}/thumbnails/inspect/videos",
     response_model=list[ThumbnailInspectListRow],
 )
-def thumbnails_inspect_videos(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def thumbnails_inspect_videos(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    require_channel(db, ctx.workspace_id, channel_id)
     model = thumbnail_model()
-    videos = list_eligible_videos(db, channel.id)
+    videos = list_eligible_videos(db, channel_id)
     if not videos:
         return []
     ids = [v.id for v in videos]
@@ -294,12 +313,11 @@ def thumbnails_inspect(
     channel_id: str,
     video_id: str = Query(...),
     db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
-    video = db.get(Video, video_id)
-    if not video or video.channel_id != channel.id:
+    channel = require_channel(db, ctx.workspace_id, channel_id)
+    video = require_video(db, ctx.workspace_id, video_id)
+    if video.channel_id != channel.id:
         raise HTTPException(404, "Video not found")
     model = thumbnail_model()
     asset = current_asset(db, video.id)
@@ -360,18 +378,23 @@ def thumbnails_inspect(
 
 
 @router.get("/channels/{channel_id}/thumbnails/cohorts", response_model=ThumbnailCohortsOut)
-def thumbnails_cohorts(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def thumbnails_cohorts(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     return build_thumbnails_board(db, channel.id)
 
 
 @router.get("/channels/{channel_id}/thumbnails/assets/{asset_id}/image")
-def thumbnails_asset_image(channel_id: str, asset_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def thumbnails_asset_image(
+    channel_id: str,
+    asset_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     asset = db.get(ThumbnailAsset, asset_id)
     if not asset or asset.channel_id != channel.id:
         raise HTTPException(404, "Asset not found")

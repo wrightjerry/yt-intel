@@ -65,6 +65,16 @@ class Settings(BaseSettings):
     transcript_parser_version: str = "transcript_v1"
     content_analysis_version: str = "content_v1"
 
+    # Auth (Supabase JWT). AUTH_DISABLED=true for local single-workspace dev only.
+    supabase_url: str = ""
+    supabase_jwt_secret: str = ""
+    auth_disabled: bool = False
+    dev_workspace_id: str = "00000000-0000-0000-0000-000000000001"
+
+    workspace_max_channels: int = 10
+    workspace_max_jobs_per_day: int = 50
+    workspace_max_thumbnail_analyze_per_day: int = 30
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

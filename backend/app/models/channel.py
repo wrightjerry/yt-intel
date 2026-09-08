@@ -10,9 +10,21 @@ from app.models.base import Base, TimestampMixin
 
 class Channel(Base, TimestampMixin):
     __tablename__ = "channels"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id",
+            "youtube_channel_id",
+            name="uq_channels_workspace_youtube",
+        ),
+        Index("ix_channels_workspace_id", "workspace_id"),
+        Index("ix_channels_youtube_channel_id", "youtube_channel_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    youtube_channel_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False
+    )
+    youtube_channel_id: Mapped[str] = mapped_column(String(32), nullable=False)
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     custom_url: Mapped[str | None] = mapped_column(String(255), nullable=True)

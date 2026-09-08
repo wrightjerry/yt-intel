@@ -13,6 +13,7 @@ from app.models.metrics import ChannelBaseline, VideoPerformanceMetric
 from app.models.transcript import ProviderRun, Transcript, TranscriptSegment
 from app.models.thumbnail import ThumbnailAnalysis, ThumbnailAsset
 from app.models.video import Video, VideoSnapshot
+from app.models.workspace import LEGACY_WORKSPACE_ID, Workspace, WorkspaceMember
 
 __all__ = [
     "ApiRawResponse",
@@ -32,6 +33,7 @@ __all__ = [
     "ContentStructureSection",
     "ContentStructureSummary",
     "IngestionJob",
+    "LEGACY_WORKSPACE_ID",
     "ProviderRun",
     "ThumbnailAnalysis",
     "ThumbnailAsset",
@@ -40,4 +42,6 @@ __all__ = [
     "Video",
     "VideoPerformanceMetric",
     "VideoSnapshot",
+    "Workspace",
+    "WorkspaceMember",
 ]

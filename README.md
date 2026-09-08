@@ -56,12 +56,27 @@ Set at least:
 
 - `YOUTUBE_API_KEY` — [Google Cloud Console](https://console.cloud.google.com/) → enable **YouTube Data API v3** → create an API key.
 - `DATABASE_URL` — default matches docker-compose below.
+- `AUTH_DISABLED=true` — local single-workspace mode (default for now). Closed beta: set `false` and configure Supabase (below).
 
 For later slices:
 
 - Phase 2: `APIFY_API_TOKEN`, `APIFY_TRANSCRIPT_ACTOR_ID`
 - Phase 3B: `ANTHROPIC_API_KEY` (model default `claude-haiku-4-5`)
 - Phase 3C: `VOYAGE_API_KEY` (model default `voyage-4`). OpenAI is unused.
+
+#### Closed beta auth (Supabase)
+
+1. Create a Supabase project (Postgres + Auth).
+2. Disable public signup; create users in **Authentication → Users → Add user** with **email + password** (not magic link).
+3. Copy the project URL, anon/publishable key, and JWT secret (Legacy HS256 and/or JWKS) into:
+   - Backend: `SUPABASE_URL`, `SUPABASE_JWT_SECRET`, `AUTH_DISABLED=false`
+   - Frontend: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_AUTH_DISABLED=false`
+4. Run migrations against the DB you will use (`alembic upgrade head`, or the SQL bootstrap if your network blocks Postgres ports).
+5. Login page uses **email + password** (`signInWithPassword`). Each user gets a private workspace.
+
+**Local tip:** If your laptop cannot connect to Supabase Postgres (connection timeouts), keep Auth on Supabase but point `DATABASE_URL` at local Docker for development. Deploy the API (Railway/Render) to talk to Supabase DB for real testers.
+
+Soft caps (env): `WORKSPACE_MAX_CHANNELS`, `WORKSPACE_MAX_JOBS_PER_DAY`, `WORKSPACE_MAX_THUMBNAIL_ANALYZE_PER_DAY`.
 
 ### 2. Database
 

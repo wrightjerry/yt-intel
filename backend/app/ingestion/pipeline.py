@@ -29,11 +29,12 @@ class IngestionError(Exception):
     pass
 
 
-def _flush_client_usage(db: Session, client: YouTubeClient, job_id: str) -> None:
+def _flush_client_usage(db: Session, client: YouTubeClient, job: IngestionJob) -> None:
     for call in client.calls:
         record_usage(
             db,
-            job_id=job_id,
+            job_id=job.id,
+            workspace_id=job.workspace_id,
             endpoint=call["endpoint"],
             quota_units=call["quota_units"],
             ok=call["ok"],
@@ -80,7 +81,7 @@ def ingest_channel(db: Session, job: IngestionJob, client: YouTubeClient | None 
         channel: Channel | None = db.get(Channel, job.channel_id) if job.channel_id else None
         if channel is None or not progress.get("youtube_channel_id"):
             raw_channel_item = resolve_channel(client, job.input_ref or "")
-            _flush_client_usage(db, client, job.id)
+            _flush_client_usage(db, client, job)
             record_raw(
                 db,
                 job_id=job.id,
@@ -90,7 +91,9 @@ def ingest_channel(db: Session, job: IngestionJob, client: YouTubeClient | None 
                 settings=settings,
             )
             channel_data = normalize_channel(raw_channel_item)
-            channel = upsert_channel(db, channel_data, collected_at=collected_at)
+            channel = upsert_channel(
+                db, channel_data, collected_at=collected_at, workspace_id=job.workspace_id
+            )
             job.channel_id = channel.id
             existing_snap = (
                 db.query(ChannelSnapshot).filter_by(ingestion_job_id=job.id).first()
@@ -124,7 +127,7 @@ def ingest_channel(db: Session, job: IngestionJob, client: YouTubeClient | None 
                 if page_token:
                     params["pageToken"] = page_token
                 page = client.playlist_items_list(**params)
-                _flush_client_usage(db, client, job.id)
+                _flush_client_usage(db, client, job)
                 record_raw(
                     db,
                     job_id=job.id,
@@ -169,7 +172,7 @@ def ingest_channel(db: Session, job: IngestionJob, client: YouTubeClient | None 
                 id=",".join(batch),
                 maxResults="50",
             )
-            _flush_client_usage(db, client, job.id)
+            _flush_client_usage(db, client, job)
             record_raw(
                 db,
                 job_id=job.id,
@@ -238,7 +241,7 @@ def ingest_channel(db: Session, job: IngestionJob, client: YouTubeClient | None 
         return job
 
     except QuotaExceeded as exc:
-        _flush_client_usage(db, client, job.id)
+        _flush_client_usage(db, client, job)
         job.status = "failed"
         job.error = str(exc)
         job.finished_at = now_utc()
@@ -246,7 +249,7 @@ def ingest_channel(db: Session, job: IngestionJob, client: YouTubeClient | None 
         log.info("quota_exceeded", job_id=job.id)
         raise
     except (ChannelNotFound, YouTubeAPIError, IngestionError, ValueError) as exc:
-        _flush_client_usage(db, client, job.id)
+        _flush_client_usage(db, client, job)
         job.status = "failed"
         job.error = str(exc)
         job.finished_at = now_utc()
@@ -266,11 +269,12 @@ def ingest_channel(db: Session, job: IngestionJob, client: YouTubeClient | None 
             client.close()
 
 
-def enqueue_ingest(db: Session, raw_input: str) -> IngestionJob:
+def enqueue_ingest(db: Session, raw_input: str, *, workspace_id: str) -> IngestionJob:
     job = IngestionJob(
         id=new_id(),
         job_type="ingest_channel",
         status="pending",
+        workspace_id=workspace_id,
         input_ref=raw_input.strip(),
         provider="youtube",
         progress={"stage": "queued"},
@@ -318,11 +322,10 @@ def clear_settled_ingest_jobs(db: Session, channel_id: str) -> int:
     return len(rows)
 
 
-def list_open_jobs(db: Session, *, limit: int = 50) -> list[IngestionJob]:
-    return (
-        db.query(IngestionJob)
-        .filter(IngestionJob.status.in_(OPEN_JOB))
-        .order_by(IngestionJob.created_at.asc())
-        .limit(limit)
-        .all()
-    )
+def list_open_jobs(
+    db: Session, *, limit: int = 50, workspace_id: str | None = None
+) -> list[IngestionJob]:
+    q = db.query(IngestionJob).filter(IngestionJob.status.in_(OPEN_JOB))
+    if workspace_id is not None:
+        q = q.filter(IngestionJob.workspace_id == workspace_id)
+    return q.order_by(IngestionJob.created_at.asc()).limit(limit).all()

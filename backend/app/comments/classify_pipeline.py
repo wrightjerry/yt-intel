@@ -61,6 +61,14 @@ def remaining_to_classify(db: Session, video: Video, *, force: bool = False) -> 
     return len(select_for_classification(comments, already_hashed=already))
 
 
+
+def _ws_for_video(db: Session, video: Video) -> str:
+    from app.models import Channel
+    ch = db.get(Channel, video.channel_id)
+    if not ch:
+        raise ValueError(f"channel missing for video {video.id}")
+    return ch.workspace_id
+
 def enqueue_classify_job(db: Session, video: Video, *, force: bool = False) -> IngestionJob | None:
     coll = db.query(CommentCollection).filter_by(video_id=video.id).one_or_none()
     if not coll or coll.status != "collected":
@@ -74,6 +82,7 @@ def enqueue_classify_job(db: Session, video: Video, *, force: bool = False) -> I
         job_type="classify_comments",
         status="pending",
         channel_id=video.channel_id,
+        workspace_id=_ws_for_video(db, video),
         input_ref=video.youtube_video_id,
         provider="anthropic",
         progress={

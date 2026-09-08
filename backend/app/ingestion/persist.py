@@ -79,10 +79,12 @@ def record_usage(
     ok: bool,
     status_code: int | None,
     error: str | None = None,
+    workspace_id: str | None = None,
 ) -> None:
     db.add(
         ApiUsage(
             id=new_id(),
+            workspace_id=workspace_id,
             provider="youtube",
             endpoint=endpoint,
             quota_units=quota_units,
@@ -123,10 +125,20 @@ def apply_derived_video_fields(video: Video, *, collected_at: datetime, settings
     )
 
 
-def upsert_channel(db: Session, data: dict, *, collected_at: datetime) -> Channel:
-    channel = db.query(Channel).filter_by(youtube_channel_id=data["youtube_channel_id"]).one_or_none()
+def upsert_channel(
+    db: Session, data: dict, *, collected_at: datetime, workspace_id: str
+) -> Channel:
+    channel = (
+        db.query(Channel)
+        .filter_by(youtube_channel_id=data["youtube_channel_id"], workspace_id=workspace_id)
+        .one_or_none()
+    )
     if channel is None:
-        channel = Channel(id=new_id(), youtube_channel_id=data["youtube_channel_id"])
+        channel = Channel(
+            id=new_id(),
+            youtube_channel_id=data["youtube_channel_id"],
+            workspace_id=workspace_id,
+        )
         db.add(channel)
     channel.title = data["title"]
     channel.description = data.get("description")

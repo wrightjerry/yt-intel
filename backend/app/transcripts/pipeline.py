@@ -37,6 +37,14 @@ def existing_open_job(db: Session, youtube_video_id: str) -> IngestionJob | None
     )
 
 
+
+def _ws_for_video(db: Session, video: Video) -> str:
+    from app.models import Channel
+    ch = db.get(Channel, video.channel_id)
+    if not ch:
+        raise ValueError(f"channel missing for video {video.id}")
+    return ch.workspace_id
+
 def enqueue_transcript_job(
     db: Session,
     video: Video,
@@ -60,6 +68,7 @@ def enqueue_transcript_job(
         job_type="fetch_transcript",
         status="pending",
         channel_id=video.channel_id,
+        workspace_id=_ws_for_video(db, video),
         input_ref=video.youtube_video_id,
         provider="apify",
         progress={

@@ -2,6 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.auth.caps import assert_can_enqueue_job
+from app.auth.context import WorkspaceContext
+from app.auth.deps import get_workspace_context
+from app.auth.ownership import require_channel, require_video
 from app.comments.classify import summarize_visibility, visibility_for_comment
 from app.comments.classify_pipeline import enqueue_classify_for_videos, remaining_to_classify
 from app.comments.demand import ALL_FAMILIES, related_wordings
@@ -51,10 +55,13 @@ TARGETS = {"missing", "all", "outliers", "top_10", "bottom_20", "selected", "dat
 
 
 @router.get("/comments/overview", response_model=list[CommentChannelSummary])
-def comments_overview(db: Session = Depends(get_db)):
+def comments_overview(
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
     channels = (
         db.query(Channel)
-        .filter(Channel.archived_at.is_(None))
+        .filter(Channel.archived_at.is_(None), Channel.workspace_id == ctx.workspace_id)
         .order_by(Channel.title.asc())
         .all()
     )
@@ -74,18 +81,23 @@ def comments_overview(db: Session = Depends(get_db)):
 
 
 @router.get("/channels/{channel_id}/comments/coverage", response_model=CommentCoverage)
-def comments_coverage(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def comments_coverage(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     return coverage_for_channel(db, channel.id)
 
 
 @router.get("/channels/{channel_id}/comments/jobs", response_model=list[TranscriptJobOut])
-def comment_jobs(channel_id: str, db: Session = Depends(get_db), limit: int = Query(default=40, le=200)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def comment_jobs(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    limit: int = Query(default=40, le=200),
+):
+    require_channel(db, ctx.workspace_id, channel_id)
     jobs = list_comment_jobs(db, channel_id, limit=limit)
     yt_ids = [j.input_ref for j in jobs if j.input_ref]
     videos = {
@@ -118,18 +130,23 @@ def comment_jobs(channel_id: str, db: Session = Depends(get_db), limit: int = Qu
 
 
 @router.post("/channels/{channel_id}/comments/jobs/clear")
-def clear_comment_jobs(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def clear_comment_jobs(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     return {"cleared": clear_settled_comment_jobs(db, channel.id)}
 
 
 @router.get("/channels/{channel_id}/comments/videos", response_model=list[CommentVideoRow])
-def comment_videos(channel_id: str, db: Session = Depends(get_db), status: str | None = None):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def comment_videos(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    status: str | None = None,
+):
+    require_channel(db, ctx.workspace_id, channel_id)
     settings = get_settings()
     videos = (
         db.query(Video)
@@ -188,10 +205,13 @@ def comment_videos(channel_id: str, db: Session = Depends(get_db), status: str |
 
 
 @router.get("/videos/{video_id}/comments", response_model=CommentListOut)
-def video_comments(video_id: str, db: Session = Depends(get_db), limit: int = Query(default=5000, le=5000)):
-    video = db.get(Video, video_id)
-    if not video:
-        raise HTTPException(404, "Video not found")
+def video_comments(
+    video_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    limit: int = Query(default=5000, le=5000),
+):
+    video = require_video(db, ctx.workspace_id, video_id)
     rows = (
         db.query(Comment)
         .filter(Comment.video_id == video_id)
@@ -260,16 +280,20 @@ def video_comments(video_id: str, db: Session = Depends(get_db), limit: int = Qu
 
 
 @router.post("/channels/{channel_id}/comments/fetch")
-def fetch_comments(channel_id: str, body: CommentFetchRequest, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def fetch_comments(
+    channel_id: str,
+    body: CommentFetchRequest,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     if body.target not in TARGETS:
         raise HTTPException(400, f"target must be one of {sorted(TARGETS)}")
     if body.policy not in POLICY_LIMITS:
         raise HTTPException(400, f"policy must be one of {sorted(POLICY_LIMITS)}")
     if body.target == "selected" and not body.video_ids:
         raise HTTPException(400, "video_ids required for selected target")
+    assert_can_enqueue_job(db, ctx.workspace_id)
     jobs = enqueue_for_channel(
         db,
         channel.id,
@@ -285,10 +309,13 @@ def fetch_comments(channel_id: str, body: CommentFetchRequest, db: Session = Dep
 
 
 @router.post("/channels/{channel_id}/comments/refresh-counts")
-def refresh_comment_counts(channel_id: str, body: CommentRefreshCountsRequest, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def refresh_comment_counts(
+    channel_id: str,
+    body: CommentRefreshCountsRequest,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    require_channel(db, ctx.workspace_id, channel_id)
     query = db.query(Video).filter(Video.channel_id == channel_id, Video.content_format == "long_form")
     if body.video_ids:
         query = query.filter(Video.id.in_(body.video_ids))
@@ -307,6 +334,7 @@ def refresh_comment_counts(channel_id: str, body: CommentRefreshCountsRequest, d
                 quota_units=call["quota_units"],
                 ok=call["ok"],
                 status_code=call["status_code"],
+                workspace_id=ctx.workspace_id,
             )
         db.commit()
         return {"updated": updated, "requested": len(videos)}
@@ -319,14 +347,18 @@ def refresh_comment_counts(channel_id: str, body: CommentRefreshCountsRequest, d
 
 
 @router.post("/channels/{channel_id}/comments/classify")
-def classify_comments(channel_id: str, body: CommentClassifyRequest, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def classify_comments(
+    channel_id: str,
+    body: CommentClassifyRequest,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     if not body.video_ids:
         raise HTTPException(400, "video_ids required")
     if not get_settings().anthropic_api_key:
         raise HTTPException(400, "ANTHROPIC_API_KEY is not set")
+    assert_can_enqueue_job(db, ctx.workspace_id)
     jobs = enqueue_classify_for_videos(db, channel.id, body.video_ids, force=body.force)
     return {"enqueued": len(jobs), "job_ids": [j.id for j in jobs]}
 
@@ -347,11 +379,10 @@ def _cluster_row(cluster: CommentCluster) -> DemandClusterRow:
 def demand_board(
     channel_id: str,
     db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
     family: str | None = Query(default=None),
 ):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+    require_channel(db, ctx.workspace_id, channel_id)
     if family and family not in ALL_FAMILIES:
         raise HTTPException(400, "Unknown demand family")
     q = db.query(CommentCluster).filter(CommentCluster.channel_id == channel_id)
@@ -378,7 +409,13 @@ def demand_board(
 
 
 @router.get("/channels/{channel_id}/comments/demand/clusters/{cluster_id}", response_model=DemandClusterDetail)
-def demand_cluster_detail(channel_id: str, cluster_id: str, db: Session = Depends(get_db)):
+def demand_cluster_detail(
+    channel_id: str,
+    cluster_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    require_channel(db, ctx.workspace_id, channel_id)
     cluster = db.get(CommentCluster, cluster_id)
     if not cluster or cluster.channel_id != channel_id:
         raise HTTPException(404, "Cluster not found")
@@ -437,14 +474,16 @@ def demand_cluster_detail(channel_id: str, cluster_id: str, db: Session = Depend
 
 
 @router.post("/channels/{channel_id}/comments/demand")
-def build_demand(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def build_demand(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     if not get_settings().voyage_api_key:
         raise HTTPException(400, "VOYAGE_API_KEY is not set")
+    assert_can_enqueue_job(db, ctx.workspace_id)
     job = enqueue_demand_job(db, channel.id)
     if job is None:
         return {"enqueued": 0, "job_ids": []}
     return {"enqueued": 1, "job_ids": [job.id]}
-

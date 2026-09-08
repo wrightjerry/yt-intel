@@ -5,6 +5,10 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.auth.caps import assert_can_enqueue_job
+from app.auth.context import WorkspaceContext
+from app.auth.deps import get_workspace_context
+from app.auth.ownership import require_channel, require_video
 from app.config import get_settings
 from app.content.analysis import ANALYSIS_VERSION
 from app.content.cohorts import build_cohorts_board
@@ -24,7 +28,6 @@ from app.content.pipeline import (
 )
 from app.db.session import get_db
 from app.models import (
-    Channel,
     ContentAnalysisRun,
     ContentStructureSection,
     ContentStructureSummary,
@@ -55,18 +58,22 @@ router = APIRouter(tags=["frameworks"])
 
 
 @router.get("/channels/{channel_id}/frameworks/coverage", response_model=FrameworkCoverage)
-def frameworks_coverage(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def frameworks_coverage(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     return coverage_for_channel(db, channel.id)
 
 
 @router.get("/channels/{channel_id}/frameworks/cohorts", response_model=FrameworkCohortsOut)
-def frameworks_cohorts(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def frameworks_cohorts(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     raw = build_cohorts_board(db, channel.id)
     cohorts: dict[str, FrameworkCohortColumn] = {}
     for key, col in raw["cohorts"].items():
@@ -88,10 +95,12 @@ def frameworks_cohorts(channel_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/channels/{channel_id}/frameworks/titles", response_model=FrameworkTitlesOut)
-def frameworks_titles(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def frameworks_titles(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     raw = build_titles_board(db, channel.id)
     cohorts: dict[str, FrameworkTitlesColumn] = {}
     for key, col in raw["cohorts"].items():
@@ -113,10 +122,12 @@ def frameworks_titles(channel_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/channels/{channel_id}/frameworks/videos", response_model=list[FrameworkVideoRow])
-def frameworks_videos(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def frameworks_videos(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    require_channel(db, ctx.workspace_id, channel_id)
     settings = get_settings()
     model = framework_model(settings)
     videos = (
@@ -186,10 +197,12 @@ def frameworks_videos(channel_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/channels/{channel_id}/frameworks/structure/videos", response_model=list[FrameworkStructureListRow])
-def frameworks_structure_videos(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def frameworks_structure_videos(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    require_channel(db, ctx.workspace_id, channel_id)
     settings = get_settings()
     model = framework_model(settings)
     videos = list_eligible_videos(db, channel_id)
@@ -237,12 +250,11 @@ def frameworks_structure_detail(
     channel_id: str,
     video_id: str = Query(...),
     db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
-    video = db.get(Video, video_id)
-    if not video or video.channel_id != channel.id:
+    channel = require_channel(db, ctx.workspace_id, channel_id)
+    video = require_video(db, ctx.workspace_id, video_id)
+    if video.channel_id != channel.id:
         raise HTTPException(404, "Video not found on this channel")
     settings = get_settings()
     model = framework_model(settings)
@@ -324,10 +336,13 @@ def frameworks_structure_detail(
 
 
 @router.get("/channels/{channel_id}/frameworks/jobs", response_model=list[TranscriptJobOut])
-def frameworks_jobs(channel_id: str, db: Session = Depends(get_db), limit: int = Query(default=40, le=200)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def frameworks_jobs(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    limit: int = Query(default=40, le=200),
+):
+    require_channel(db, ctx.workspace_id, channel_id)
     jobs = list_analyze_jobs(db, channel_id, limit=limit)
     yt_ids = [j.input_ref for j in jobs if j.input_ref]
     videos = {
@@ -360,18 +375,23 @@ def frameworks_jobs(channel_id: str, db: Session = Depends(get_db), limit: int =
 
 
 @router.post("/channels/{channel_id}/frameworks/jobs/clear")
-def frameworks_clear_jobs(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def frameworks_clear_jobs(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     return {"cleared": clear_settled_analyze_jobs(db, channel.id)}
 
 
 @router.post("/channels/{channel_id}/frameworks/analyze")
-def frameworks_analyze(channel_id: str, body: FrameworkAnalyzeRequest, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def frameworks_analyze(
+    channel_id: str,
+    body: FrameworkAnalyzeRequest,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     stage = (body.stage or "structure").strip().lower()
     if stage not in {"chunks", "structure"}:
         raise HTTPException(400, "stage must be chunks or structure")
@@ -387,6 +407,7 @@ def frameworks_analyze(channel_id: str, body: FrameworkAnalyzeRequest, db: Sessi
         raise HTTPException(400, "mode must be selected or cohort15")
     eligible_ids = {v.id for v in list_eligible_videos(db, channel.id)}
     video_ids = [vid for vid in video_ids if vid in eligible_ids]
+    assert_can_enqueue_job(db, ctx.workspace_id)
     jobs = enqueue_for_videos(db, channel.id, video_ids, force=body.force, work=stage)
     return {
         "enqueued": len(jobs),

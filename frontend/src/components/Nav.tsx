@@ -1,6 +1,7 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { authDisabled, createClient } from "@/lib/supabase/client";
 
 const LINKS = [
   { href: "/", label: "Competitors" },
@@ -12,10 +13,19 @@ const LINKS = [
 
 export function Nav() {
   const path = usePathname();
+  const router = useRouter();
 
   function active(href: string) {
     if (href === "/") return path === "/";
     return path === href || path.startsWith(`${href}/`);
+  }
+
+  async function logout() {
+    if (authDisabled()) return;
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.push("/login");
+    router.refresh();
   }
 
   return (
@@ -31,6 +41,15 @@ export function Nav() {
           {link.label}
         </a>
       ))}
+      {!authDisabled() && path !== "/login" && (
+        <button
+          type="button"
+          onClick={logout}
+          className="shrink-0 font-mono text-xs tracking-wide text-mute hover:text-paper"
+        >
+          Log out
+        </button>
+      )}
     </nav>
   );
 }

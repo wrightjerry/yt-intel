@@ -1,0 +1,6 @@
+# Ignore local/venv junk in Docker build context
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+tests

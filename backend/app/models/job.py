@@ -11,11 +11,17 @@ from app.models.base import Base, TimestampMixin
 
 class IngestionJob(Base, TimestampMixin):
     __tablename__ = "ingestion_jobs"
-    __table_args__ = (Index("ix_ingestion_jobs_status", "status"),)
+    __table_args__ = (
+        Index("ix_ingestion_jobs_status", "status"),
+        Index("ix_ingestion_jobs_workspace_id", "workspace_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     job_type: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False
+    )
     channel_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("channels.id"), nullable=True)
     input_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     provider: Mapped[str] = mapped_column(String(32), default="youtube")
@@ -46,9 +52,15 @@ class ApiRawResponse(Base):
 
 class ApiUsage(Base):
     __tablename__ = "api_usage"
-    __table_args__ = (Index("ix_api_usage_occurred_at", "occurred_at"),)
+    __table_args__ = (
+        Index("ix_api_usage_occurred_at", "occurred_at"),
+        Index("ix_api_usage_workspace_id", "workspace_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    workspace_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=True
+    )
     provider: Mapped[str] = mapped_column(String(32), nullable=False)
     endpoint: Mapped[str] = mapped_column(String(128), nullable=False)
     quota_units: Mapped[int] = mapped_column(Integer, nullable=False)

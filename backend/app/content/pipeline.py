@@ -123,6 +123,14 @@ def list_eligible_videos(db: Session, channel_id: str) -> list[Video]:
     return out
 
 
+
+def _ws_for_video(db: Session, video: Video) -> str:
+    from app.models import Channel
+    ch = db.get(Channel, video.channel_id)
+    if not ch:
+        raise ValueError(f"channel missing for video {video.id}")
+    return ch.workspace_id
+
 def enqueue_analyze_job(
     db: Session,
     video: Video,
@@ -158,6 +166,7 @@ def enqueue_analyze_job(
         job_type=JOB_TYPE,
         status="pending",
         channel_id=video.channel_id,
+        workspace_id=_ws_for_video(db, video),
         input_ref=video.youtube_video_id,
         provider="internal" if work == "chunks" else "anthropic",
         progress={

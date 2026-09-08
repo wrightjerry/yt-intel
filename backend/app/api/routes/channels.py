@@ -4,6 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.auth.caps import assert_can_add_channel, assert_can_enqueue_job
+from app.auth.context import WorkspaceContext
+from app.auth.deps import get_workspace_context
+from app.auth.ownership import require_channel, require_job, require_video
 from app.config import get_settings
 from app.db.session import get_db
 from app.ingestion.pipeline import (
@@ -81,12 +85,19 @@ def health():
 
 
 @router.get("/quota", response_model=QuotaSummary)
-def quota(db: Session = Depends(get_db)):
+def quota(
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
     settings = get_settings()
     since = youtube_quota_day_start()
     used = (
         db.query(func.coalesce(func.sum(ApiUsage.quota_units), 0))
-        .filter(ApiUsage.occurred_at >= since, ApiUsage.provider == "youtube")
+        .filter(
+            ApiUsage.occurred_at >= since,
+            ApiUsage.provider == "youtube",
+            ApiUsage.workspace_id == ctx.workspace_id,
+        )
         .scalar()
     )
     used_i = int(used or 0)
@@ -98,22 +109,33 @@ def quota(db: Session = Depends(get_db)):
 
 
 @router.post("/channels", response_model=JobOut)
-def add_channel(body: AddChannelRequest, db: Session = Depends(get_db)):
-    job = enqueue_ingest(db, body.input)
+def add_channel(
+    body: AddChannelRequest,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    assert_can_add_channel(db, ctx.workspace_id)
+    assert_can_enqueue_job(db, ctx.workspace_id)
+    job = enqueue_ingest(db, body.input, workspace_id=ctx.workspace_id)
     return job
 
 
 @router.get("/jobs/open", response_model=list[TranscriptJobOut])
-def open_jobs(db: Session = Depends(get_db), limit: int = Query(default=50, le=200)):
-    return _job_out_enriched(db, list_open_jobs(db, limit=limit))
+def open_jobs(
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+    limit: int = Query(default=50, le=200),
+):
+    return _job_out_enriched(db, list_open_jobs(db, limit=limit, workspace_id=ctx.workspace_id))
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)
-def get_job(job_id: str, db: Session = Depends(get_db)):
-    job = db.get(IngestionJob, job_id)
-    if not job:
-        raise HTTPException(404, "Job not found")
-    return job
+def get_job(
+    job_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    return require_job(db, ctx.workspace_id, job_id)
 
 
 def _job_out_enriched(db: Session, jobs: list[IngestionJob]) -> list[TranscriptJobOut]:
@@ -161,27 +183,31 @@ def _job_out_enriched(db: Session, jobs: list[IngestionJob]) -> list[TranscriptJ
 def ingest_jobs(
     channel_id: str,
     db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
     limit: int = Query(default=40, le=200),
 ):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+    require_channel(db, ctx.workspace_id, channel_id)
     return _job_out_enriched(db, list_ingest_jobs(db, channel_id, limit=limit))
 
 
 @router.post("/channels/{channel_id}/ingest/jobs/clear")
-def ingest_clear_jobs(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def ingest_clear_jobs(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     return {"cleared": clear_settled_ingest_jobs(db, channel.id)}
 
 
 @router.get("/channels", response_model=list[ChannelListItem])
-def list_channels(db: Session = Depends(get_db)):
+def list_channels(
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
     channels = (
         db.query(Channel)
-        .filter(Channel.archived_at.is_(None))
+        .filter(Channel.archived_at.is_(None), Channel.workspace_id == ctx.workspace_id)
         .order_by(Channel.title.asc())
         .all()
     )
@@ -207,11 +233,14 @@ def list_channels(db: Session = Depends(get_db)):
 
 
 @router.post("/channels/{channel_id}/refresh", response_model=JobOut)
-def refresh_channel(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
-    job = enqueue_ingest(db, channel.youtube_channel_id)
+def refresh_channel(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
+    assert_can_enqueue_job(db, ctx.workspace_id)
+    job = enqueue_ingest(db, channel.youtube_channel_id, workspace_id=ctx.workspace_id)
     job.channel_id = channel.id
     db.commit()
     db.refresh(job)
@@ -219,22 +248,26 @@ def refresh_channel(channel_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/channels/{channel_id}/archive")
-def archive_channel(channel_id: str, db: Session = Depends(get_db)):
+def archive_channel(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
     from app.ingestion.persist import now_utc
 
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     channel.archived_at = now_utc() if channel.archived_at is None else None
     db.commit()
     return {"id": channel.id, "archived": channel.archived_at is not None}
 
 
 @router.get("/channels/{channel_id}", response_model=ChannelOverview)
-def channel_overview(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def channel_overview(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     settings = get_settings()
     videos = db.query(Video).filter_by(channel_id=channel.id).all()
     longform = [v for v in videos if not v.is_short]
@@ -297,6 +330,7 @@ def channel_overview(channel_id: str, db: Session = Depends(get_db)):
 def list_videos(
     channel_id: str,
     db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
     q: str | None = None,
     bucket: str | None = None,
     is_short: bool | None = None,
@@ -311,9 +345,7 @@ def list_videos(
     offset: int = Query(default=0, ge=0),
     transcript_quality: str | None = None,
 ):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+    require_channel(db, ctx.workspace_id, channel_id)
     settings = get_settings()
     query = db.query(Video).filter(Video.channel_id == channel_id)
     if q:
@@ -437,18 +469,23 @@ def list_videos(
 
 
 @router.get("/channels/{channel_id}/transcripts/coverage", response_model=TranscriptCoverage)
-def transcript_coverage(channel_id: str, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def transcript_coverage(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     return coverage_for_channel(db, channel.id)
 
 
 @router.get("/transcripts/overview", response_model=list[TranscriptChannelSummary])
-def transcripts_overview(db: Session = Depends(get_db)):
+def transcripts_overview(
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
     channels = (
         db.query(Channel)
-        .filter(Channel.archived_at.is_(None))
+        .filter(Channel.archived_at.is_(None), Channel.workspace_id == ctx.workspace_id)
         .order_by(Channel.title.asc())
         .all()
     )
@@ -483,11 +520,10 @@ def transcripts_overview(db: Session = Depends(get_db)):
 def transcript_jobs(
     channel_id: str,
     db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
     limit: int = Query(default=40, le=200),
 ):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+    require_channel(db, ctx.workspace_id, channel_id)
     jobs = (
         db.query(IngestionJob)
         .filter(
@@ -534,11 +570,10 @@ def transcript_jobs(
 def transcript_usage(
     channel_id: str,
     db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
     limit: int = Query(default=25, le=200),
 ):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+    require_channel(db, ctx.workspace_id, channel_id)
     runs = (
         db.query(ProviderRun)
         .join(IngestionJob, ProviderRun.ingestion_job_id == IngestionJob.id)
@@ -577,16 +612,20 @@ def transcript_usage(
 
 
 @router.post("/channels/{channel_id}/transcripts/fetch")
-def fetch_transcripts(channel_id: str, body: TranscriptFetchRequest, db: Session = Depends(get_db)):
-    channel = db.get(Channel, channel_id)
-    if not channel:
-        raise HTTPException(404, "Channel not found")
+def fetch_transcripts(
+    channel_id: str,
+    body: TranscriptFetchRequest,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
     if body.mode not in {"missing", "failed", "selected", "outliers"}:
         raise HTTPException(400, "mode must be missing, failed, selected, or outliers")
     if body.mode == "selected" and not body.video_ids:
         raise HTTPException(400, "video_ids required for selected mode")
     if body.pick not in {"latest", "oldest", "relevance"}:
         raise HTTPException(400, "pick must be latest, oldest, or relevance")
+    assert_can_enqueue_job(db, ctx.workspace_id)
     jobs = enqueue_for_channel(
         db,
         channel.id,
@@ -600,10 +639,12 @@ def fetch_transcripts(channel_id: str, body: TranscriptFetchRequest, db: Session
 
 
 @router.get("/videos/{video_id}", response_model=VideoDetail)
-def video_detail(video_id: str, db: Session = Depends(get_db)):
-    video = db.get(Video, video_id)
-    if not video:
-        raise HTTPException(404, "Video not found")
+def video_detail(
+    video_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    video = require_video(db, ctx.workspace_id, video_id)
     t = db.query(Transcript).filter_by(video_id=video.id).one_or_none()
     transcript = None
     if t:
@@ -660,9 +701,12 @@ def video_detail(video_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/videos/{video_id}/transcript/fetch")
-def fetch_one_video_transcript(video_id: str, db: Session = Depends(get_db)):
-    video = db.get(Video, video_id)
-    if not video:
-        raise HTTPException(404, "Video not found")
+def fetch_one_video_transcript(
+    video_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    video = require_video(db, ctx.workspace_id, video_id)
+    assert_can_enqueue_job(db, ctx.workspace_id)
     jobs = enqueue_for_channel(db, video.channel_id, mode="selected", video_ids=[video.id], force=True)
     return {"enqueued": len(jobs), "job_ids": [j.id for j in jobs]}

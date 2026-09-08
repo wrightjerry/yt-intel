@@ -44,10 +44,15 @@ def existing_open_job(db: Session, channel_id: str) -> IngestionJob | None:
 def enqueue_demand_job(db: Session, channel_id: str) -> IngestionJob | None:
     if existing_open_job(db, channel_id):
         return None
+    from app.models import Channel
+    ch = db.get(Channel, channel_id)
+    if not ch:
+        return None
     job = IngestionJob(
         id=new_id(),
         job_type="cluster_comments",
         status="pending",
+        workspace_id=ch.workspace_id,
         channel_id=channel_id,
         input_ref=channel_id,
         provider="voyage",
