@@ -115,7 +115,7 @@ CREATE TABLE videos (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
     PRIMARY KEY (id), 
-    CONSTRAINT uq_videos_youtube_id UNIQUE (youtube_video_id), 
+    CONSTRAINT uq_videos_channel_youtube UNIQUE (channel_id, youtube_video_id), 
     FOREIGN KEY(channel_id) REFERENCES channels (id)
 );
 
@@ -348,7 +348,7 @@ CREATE TABLE comments (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
     PRIMARY KEY (id), 
-    CONSTRAINT uq_comments_youtube_id UNIQUE (youtube_comment_id), 
+    CONSTRAINT uq_comments_video_youtube UNIQUE (video_id, youtube_comment_id), 
     FOREIGN KEY(video_id) REFERENCES videos (id), 
     FOREIGN KEY(ingestion_job_id) REFERENCES ingestion_jobs (id)
 );

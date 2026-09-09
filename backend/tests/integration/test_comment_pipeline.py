@@ -8,6 +8,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.ingestion.persist import upsert_channel, upsert_video
 from app.models import Comment, CommentCollection
+from app.models.workspace import LEGACY_WORKSPACE_ID
 from app.comments.pipeline import enqueue_for_channel, fetch_one, refresh_video_stats
 from app.services.youtube.client import YouTubeAPIError
 
@@ -142,6 +143,7 @@ def _channel(db):
             "view_count": 100,
         },
         collected_at=collected,
+        workspace_id=LEGACY_WORKSPACE_ID,
     )
     video = upsert_video(
         db,

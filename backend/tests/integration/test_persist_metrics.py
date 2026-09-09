@@ -7,6 +7,7 @@ import pytest
 from app.config import get_settings
 from app.ingestion.persist import new_id, now_utc, recalculate_channel_metrics, upsert_channel, upsert_video
 from app.models import ChannelBaseline, Video, VideoPerformanceMetric, VideoSnapshot
+from app.models.workspace import LEGACY_WORKSPACE_ID
 
 
 pytestmark = pytest.mark.integration
@@ -50,6 +51,7 @@ def test_snapshots_are_append_only_and_relative_performance(db):
             "uploads_playlist_id": "UU1",
         },
         collected_at=collected,
+        workspace_id=LEGACY_WORKSPACE_ID,
     )
     rows = [
         ("vid00000001", "Normal video A", 100_000, "PT10M", "2025-01-01T00:00:00+00:00"),

@@ -133,7 +133,7 @@ CREATE TABLE comments (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
     PRIMARY KEY (id), 
-    CONSTRAINT uq_comments_youtube_id UNIQUE (youtube_comment_id), 
+    CONSTRAINT uq_comments_video_youtube UNIQUE (video_id, youtube_comment_id), 
     FOREIGN KEY(video_id) REFERENCES videos (id), 
     FOREIGN KEY(ingestion_job_id) REFERENCES ingestion_jobs (id)
 );

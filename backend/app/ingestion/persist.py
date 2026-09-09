@@ -182,7 +182,11 @@ def upsert_video(
     collected_at: datetime,
     settings: Settings,
 ) -> Video:
-    video = db.query(Video).filter_by(youtube_video_id=data["youtube_video_id"]).one_or_none()
+    video = (
+        db.query(Video)
+        .filter_by(channel_id=channel.id, youtube_video_id=data["youtube_video_id"])
+        .one_or_none()
+    )
     if video is None:
         video = Video(
             id=new_id(),
@@ -190,7 +194,6 @@ def upsert_video(
             channel_id=channel.id,
         )
         db.add(video)
-    video.channel_id = channel.id
     video.title = data["title"]
     video.description = data.get("description")
     video.published_at = data.get("published_at")

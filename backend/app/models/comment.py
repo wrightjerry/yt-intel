@@ -12,7 +12,7 @@ from app.models.base import Base, TimestampMixin
 class Comment(Base, TimestampMixin):
     __tablename__ = "comments"
     __table_args__ = (
-        UniqueConstraint("youtube_comment_id", name="uq_comments_youtube_id"),
+        UniqueConstraint("video_id", "youtube_comment_id", name="uq_comments_video_youtube"),
         Index("ix_comments_video_id", "video_id"),
         Index("ix_comments_parent_youtube_id", "parent_youtube_id"),
     )

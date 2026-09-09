@@ -25,7 +25,7 @@ class Video(Base, TimestampMixin):
     __table_args__ = (
         Index("ix_videos_channel_id", "channel_id"),
         Index("ix_videos_published_at", "published_at"),
-        UniqueConstraint("youtube_video_id", name="uq_videos_youtube_id"),
+        UniqueConstraint("channel_id", "youtube_video_id", name="uq_videos_channel_youtube"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)

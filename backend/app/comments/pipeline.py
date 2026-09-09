@@ -276,12 +276,15 @@ def _page_replies(client: YouTubeClient, parent_id: str) -> list[dict]:
     return items
 
 
-def _upsert_comment(db: Session, video: Video, row, job_id: str) -> None:
-    existing = db.query(Comment).filter_by(youtube_comment_id=row.youtube_comment_id).one_or_none()
+def _upsert_comment(db: Session, video: Video, row, job_id: str | None) -> None:
+    existing = (
+        db.query(Comment)
+        .filter_by(video_id=video.id, youtube_comment_id=row.youtube_comment_id)
+        .one_or_none()
+    )
     if existing is None:
         existing = Comment(id=new_id(), youtube_comment_id=row.youtube_comment_id, video_id=video.id)
         db.add(existing)
-    existing.video_id = video.id
     existing.parent_youtube_id = row.parent_youtube_id
     existing.author_display_name = row.author_display_name
     existing.author_channel_id = row.author_channel_id
