@@ -41,7 +41,7 @@ export function Nav() {
           {link.label}
         </a>
       ))}
-      {!authDisabled() && path !== "/login" && (
+      {!authDisabled() && (
         <button
           type="button"
           onClick={logout}

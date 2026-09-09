@@ -13,15 +13,20 @@ export default function LoginPage() {
 
   if (authDisabled()) {
     return (
-      <div className="mx-auto max-w-md space-y-4">
-        <h1 className="font-mono text-sm tracking-[0.2em] text-amber">LOGIN</h1>
-        <p className="text-sm text-mute">
-          Auth is disabled locally (<code className="text-paper">NEXT_PUBLIC_AUTH_DISABLED=true</code>).
-          Open the app at the home page.
-        </p>
-        <a href="/" className="inline-block font-mono text-xs text-amber hover:underline">
-          Continue →
-        </a>
+      <div className="login-shell flex min-h-screen flex-col items-center justify-center px-6">
+        <div className="login-enter w-full max-w-sm space-y-6 text-center">
+          <p className="font-mono text-3xl tracking-[0.28em] text-amber sm:text-4xl">YT-INTEL</p>
+          <p className="text-sm text-mute">
+            Auth is disabled locally (
+            <code className="text-paper">NEXT_PUBLIC_AUTH_DISABLED=true</code>).
+          </p>
+          <a
+            href="/"
+            className="inline-block border border-amber px-5 py-2.5 font-mono text-xs tracking-[0.14em] text-amber transition hover:bg-amber/10"
+          >
+            Continue →
+          </a>
+        </div>
       </div>
     );
   }
@@ -47,45 +52,66 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md space-y-6">
-      <div>
-        <h1 className="font-mono text-sm tracking-[0.2em] text-amber">LOGIN</h1>
-        <p className="mt-2 text-sm text-mute">
-          Invite-only closed beta. Sign in with the email and password your admin created for you.
-        </p>
+    <div className="login-shell relative flex min-h-screen flex-col">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+        <div className="login-grid absolute inset-0 opacity-[0.35]" />
+        <div className="login-glow absolute left-1/2 top-[28%] h-[42rem] w-[42rem] -translate-x-1/2 -translate-y-1/2 rounded-full" />
       </div>
-      <form onSubmit={onSubmit} className="space-y-4">
-        <label className="block space-y-2">
-          <span className="font-mono text-xs text-mute">Email</span>
-          <input
-            type="email"
-            required
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full border border-line bg-ink px-3 py-2 text-sm text-paper outline-none focus:border-amber"
-          />
-        </label>
-        <label className="block space-y-2">
-          <span className="font-mono text-xs text-mute">Password</span>
-          <input
-            type="password"
-            required
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full border border-line bg-ink px-3 py-2 text-sm text-paper outline-none focus:border-amber"
-          />
-        </label>
-        {error && <p className="text-sm text-red-400">{error}</p>}
-        <button
-          type="submit"
-          disabled={loading}
-          className="border border-amber px-4 py-2 font-mono text-xs tracking-wide text-amber hover:bg-amber/10 disabled:opacity-50"
-        >
-          {loading ? "Signing in…" : "Sign in"}
-        </button>
-      </form>
+
+      <main className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 py-16">
+        <div className="login-enter w-full max-w-sm">
+          <div className="mb-10 text-center">
+            <p className="font-mono text-3xl tracking-[0.28em] text-amber sm:text-4xl">YT-INTEL</p>
+            <p className="mt-4 text-sm leading-relaxed text-mute">
+              Invite-only closed beta. Sign in with the email and password your admin created for you.
+            </p>
+          </div>
+
+          <form onSubmit={onSubmit} className="space-y-5">
+            <label className="block space-y-2">
+              <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-mute">Email</span>
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full border border-line bg-ink/80 px-3 py-2.5 text-sm text-paper outline-none transition placeholder:text-mute/50 focus:border-amber"
+                placeholder="you@example.com"
+              />
+            </label>
+            <label className="block space-y-2">
+              <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-mute">Password</span>
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full border border-line bg-ink/80 px-3 py-2.5 text-sm text-paper outline-none transition focus:border-amber"
+              />
+            </label>
+            {error && (
+              <p className="text-sm text-rust" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full border border-amber bg-amber/10 px-4 py-2.5 font-mono text-xs tracking-[0.16em] text-amber transition hover:bg-amber/20 disabled:opacity-50"
+            >
+              {loading ? "Signing in…" : "Sign in"}
+            </button>
+          </form>
+        </div>
+      </main>
+
+      <footer className="relative z-10 px-6 pb-8 text-center">
+        <p className="font-mono text-[10px] tracking-[0.12em] text-mute/70">
+          APIs determine facts · Statistics determine anomalies
+        </p>
+      </footer>
     </div>
   );
 }
