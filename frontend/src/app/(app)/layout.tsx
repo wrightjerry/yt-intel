@@ -2,21 +2,27 @@ import { Nav } from "@/components/Nav";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <>
-      <header className="border-b border-line">
-        <div className="mx-auto flex max-w-7xl min-w-0 items-center justify-between gap-4 px-6 py-4">
-          <div className="flex min-w-0 items-center gap-4 sm:gap-8">
-            <a href="/" className="flex shrink-0 items-baseline gap-3">
-              <span className="font-mono text-sm tracking-[0.2em] text-amber">YT-INTEL</span>
-            </a>
+    <div className="app-shell relative min-h-screen">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+        <div className="app-shell-glow absolute -left-24 top-0 h-[28rem] w-[28rem] rounded-full" />
+        <div className="app-shell-glow-soft absolute right-0 top-32 h-[22rem] w-[22rem] rounded-full" />
+      </div>
+
+      <header className="app-header sticky top-0 z-40 border-b border-line/80">
+        <div className="mx-auto flex max-w-7xl min-w-0 items-center gap-4 px-5 py-3.5 sm:gap-6 sm:px-6">
+          <a href="/" className="group flex shrink-0 items-center gap-2.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber shadow-[0_0_10px_rgba(212,160,23,0.7)] transition group-hover:scale-125" />
+            <span className="font-mono text-sm tracking-[0.22em] text-amber">YT-INTEL</span>
+          </a>
+          <div className="min-w-0 flex-1">
             <Nav />
           </div>
-          <p className="hidden min-w-0 shrink truncate text-xs text-mute lg:block">
-            APIs determine facts · Statistics determine anomalies
-          </p>
         </div>
       </header>
-      <main className="mx-auto min-w-0 max-w-7xl px-6 py-8">{children}</main>
-    </>
+
+      <main className="app-main relative z-10 mx-auto min-w-0 max-w-7xl px-5 py-8 sm:px-6 sm:py-10">
+        {children}
+      </main>
+    </div>
   );
 }

@@ -42,6 +42,29 @@ body {
   animation: login-rise 0.7s ease-out both;
 }
 
+/* Signed-in shell */
+.app-shell {
+  background: #0c0d0b;
+}
+
+.app-shell-glow {
+  background: radial-gradient(circle, rgba(212, 160, 23, 0.09) 0%, transparent 70%);
+}
+
+.app-shell-glow-soft {
+  background: radial-gradient(circle, rgba(125, 154, 106, 0.06) 0%, transparent 70%);
+}
+
+.app-header {
+  background: rgba(12, 13, 11, 0.82);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.page-enter {
+  animation: login-rise 0.55s ease-out both;
+}
+
 @keyframes login-glow-pulse {
   0%,
   100% {
@@ -67,7 +90,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .login-glow,
-  .login-enter {
+  .login-enter,
+  .page-enter {
     animation: none;
   }
 }

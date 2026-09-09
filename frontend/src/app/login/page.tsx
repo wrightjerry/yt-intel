@@ -109,7 +109,7 @@ export default function LoginPage() {
 
       <footer className="relative z-10 px-6 pb-8 text-center">
         <p className="font-mono text-[10px] tracking-[0.12em] text-mute/70">
-          APIs determine facts · Statistics determine anomalies
+          Reverse-engineer what breakout videos do differently
         </p>
       </footer>
     </div>

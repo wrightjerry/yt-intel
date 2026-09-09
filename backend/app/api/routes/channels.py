@@ -261,6 +261,23 @@ def archive_channel(
     return {"id": channel.id, "archived": channel.archived_at is not None}
 
 
+@router.delete("/channels/{channel_id}")
+def delete_channel(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    from app.channels.purge import ChannelBusyError, purge_channel
+
+    channel = require_channel(db, ctx.workspace_id, channel_id)
+    try:
+        purge_channel(db, channel)
+    except ChannelBusyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    db.commit()
+    return {"id": channel_id, "deleted": True}
+
+
 @router.get("/channels/{channel_id}", response_model=ChannelOverview)
 def channel_overview(
     channel_id: str,

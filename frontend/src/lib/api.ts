@@ -19,6 +19,37 @@ async function accessToken(): Promise<string | null> {
   }
 }
 
+/** Turn FastAPI/JSON error bodies into a short human message (not raw JSON). */
+export function formatApiError(text: string, status?: number): string {
+  const trimmed = (text || "").trim();
+  const fallback = status ? `Request failed (${status})` : "Request failed";
+  if (!trimmed) return fallback;
+  try {
+    const data = JSON.parse(trimmed) as { detail?: unknown; message?: unknown };
+    const detail = data.detail;
+    if (typeof detail === "string" && detail.trim()) return detail.trim();
+    if (Array.isArray(detail)) {
+      const parts = detail
+        .map((item) => {
+          if (typeof item === "string") return item;
+          if (item && typeof item === "object" && "msg" in item) {
+            return String((item as { msg: unknown }).msg);
+          }
+          return null;
+        })
+        .filter((p): p is string => Boolean(p && p.trim()));
+      if (parts.length) return parts.join("; ");
+    }
+    if (typeof data.message === "string" && data.message.trim()) return data.message.trim();
+  } catch {
+    /* plain text body */
+  }
+  if (trimmed.startsWith("{") && trimmed.includes('"detail"')) {
+    return fallback;
+  }
+  return trimmed;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await accessToken();
   const headers: Record<string, string> = {
@@ -38,7 +69,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(text || `Request failed: ${res.status}`);
+    throw new Error(formatApiError(text, res.status));
   }
   return res.json();
 }
@@ -651,6 +682,8 @@ export const api = {
   },
   refresh: (id: string) => request<Job>(`/api/channels/${id}/refresh`, { method: "POST" }),
   archive: (id: string) => request<{ id: string; archived: boolean }>(`/api/channels/${id}/archive`, { method: "POST" }),
+  deleteChannel: (id: string) =>
+    request<{ id: string; deleted: boolean }>(`/api/channels/${id}`, { method: "DELETE" }),
   transcriptCoverage: (id: string) => request<TranscriptCoverage>(`/api/channels/${id}/transcripts/coverage`),
   transcriptsOverview: () => request<TranscriptChannelSummary[]>("/api/transcripts/overview"),
   transcriptJobs: (id: string) => request<TranscriptJob[]>(`/api/channels/${id}/transcripts/jobs?limit=200`),

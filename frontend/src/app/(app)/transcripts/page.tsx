@@ -11,6 +11,8 @@ import {
   type VideoRow,
 } from "@/lib/api";
 import { ChannelAvatar } from "@/components/ChannelAvatar";
+import { ChannelSelect, PageHero } from "@/components/PageHero";
+import { WorkflowGate } from "@/components/WorkflowGate";
 import { fmtDate, fmtDuration, fmtInt, fmtRatio, fmtUsd, qualityClass } from "@/lib/format";
 
 type CoverageChipKey = keyof TranscriptCoverage & keyof TranscriptChannelSummary;
@@ -251,70 +253,81 @@ function TranscriptsPage() {
   }, [jobs]);
 
   return (
-    <div className="space-y-8">
-      <section className="flex flex-col gap-2">
-        <h1 className="text-3xl font-medium tracking-tight">Transcripts</h1>
-        <p className="max-w-2xl text-sm text-mute">
-          Phase 2 operations: named videos per quality bucket, bulk retrieve, job queue, and Apify
-          cost. This is the transcript layer — not comments, not frameworks.
-        </p>
-      </section>
+    <div className="page-enter space-y-8 sm:space-y-10">
+      <PageHero
+        title="Transcripts"
+        description={
+          <>
+            Fetch and quality-score long-form transcripts (Apify). Required before Frameworks.
+            Independent of Audience and Thumbnails.
+          </>
+        }
+        needs={["Competitors ingest", "Transcripts"]}
+      />
 
-      {error && <p className="text-sm text-rust">{error}</p>}
+      {error && (
+        <div className="border border-rust/50 bg-rust/10 px-4 py-3 text-sm" role="alert">
+          {error}
+        </div>
+      )}
 
-      <label className="block max-w-md text-xs text-mute">
-        Channel
-        <select
-          className="mt-1 block w-full border border-line bg-ink px-3 py-2 text-sm text-paper"
-          value={channelId}
-          onChange={(e) => setParams({ channel: e.target.value, quality: "" })}
-        >
-          <option value="">Select a channel</option>
-          {overview.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title} · {c.coverage_pct.toFixed(1)}% · {c.missing} missing
-            </option>
-          ))}
-        </select>
-      </label>
+      {overview.length === 0 && !error && (
+        <WorkflowGate
+          title="Ingest a channel first"
+          body="Transcripts attach to stored long-form videos. Add a competitor on Competitors, then come back here to fetch."
+          href="/"
+          cta="Go to Competitors"
+        />
+      )}
 
-      {!channelId && (
-        <div className="grid gap-4 md:grid-cols-2">
+      <ChannelSelect
+        value={channelId}
+        onChange={(id) => setParams({ channel: id, quality: "" })}
+        options={overview.map((c) => ({
+          id: c.id,
+          label: `${c.title} · ${c.coverage_pct.toFixed(1)}% · ${c.missing} missing`,
+        }))}
+      />
+
+      {!channelId && overview.length > 0 && (
+        <div className="grid gap-3 md:grid-cols-2">
           {overview.map((c) => (
             <button
               key={c.id}
               type="button"
               onClick={() => setParams({ channel: c.id })}
-              className="flex items-start gap-4 border border-line p-4 text-left hover:border-amber"
+              className="flex items-start gap-4 border border-line/90 bg-ink/30 p-4 text-left transition hover:border-amber/50 hover:bg-amber/[0.04]"
             >
               <ChannelAvatar src={c.thumbnail_url} title={c.title} size={48} />
               <div className="min-w-0 flex-1">
-                <div className="font-medium">{c.title}</div>
+                <div className="font-medium text-paper">{c.title}</div>
                 <p className="mt-1 font-mono text-[11px] text-mute">
                   {c.complete} complete · {c.missing} missing · {c.pending_jobs} jobs
                 </p>
-                <div className="mt-2 h-1.5 overflow-hidden bg-line">
-                  <div className="h-full bg-amber" style={{ width: `${Math.min(c.coverage_pct, 100)}%` }} />
+                <div className="mt-2 h-1 overflow-hidden bg-line/80">
+                  <div className="h-full bg-amber/80" style={{ width: `${Math.min(c.coverage_pct, 100)}%` }} />
                 </div>
                 <p className="mt-2 font-mono text-xs text-amber">{c.coverage_pct.toFixed(1)}% coverage</p>
               </div>
             </button>
           ))}
-          {overview.length === 0 && <p className="text-sm text-mute">Ingest a competitor first.</p>}
         </div>
       )}
 
       {channelId && counts && (
         <>
-          <section className="flex flex-wrap items-baseline justify-between gap-3">
+          <section className="flex flex-wrap items-end justify-between gap-4 border border-line/90 bg-gradient-to-r from-amber/[0.05] to-transparent px-4 py-4 sm:px-5">
             <div>
-              <h2 className="text-xl font-medium">{channel?.title ?? "Channel"}</h2>
-              <p className="mt-1 font-mono text-xs text-mute">
+              <h2 className="text-xl font-medium text-paper">{channel?.title ?? "Channel"}</h2>
+              <p className="mt-1 font-mono text-[11px] tracking-[0.06em] text-mute">
                 {fmtInt(counts.longform_count)} long-form · {fmtInt(counts.complete)} analyzable · {jobLine}
                 {usage ? ` · ${fmtUsd(usage.estimated_cost_usd)} Apify` : ""}
               </p>
             </div>
-            <span className="font-mono text-2xl text-amber">{counts.coverage_pct.toFixed(1)}%</span>
+            <div className="text-right">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-mute">Coverage</p>
+              <p className="font-mono text-2xl text-amber">{counts.coverage_pct.toFixed(1)}%</p>
+            </div>
           </section>
 
           <section className="flex flex-wrap gap-2">

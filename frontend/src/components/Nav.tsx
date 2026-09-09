@@ -29,27 +29,36 @@ export function Nav() {
   }
 
   return (
-    <nav className="flex min-w-0 max-w-full items-center gap-3 overflow-x-auto sm:gap-5">
-      {LINKS.map((link) => (
-        <a
-          key={link.href}
-          href={link.href}
-          className={`shrink-0 font-mono text-xs tracking-wide ${
-            active(link.href) ? "text-amber" : "text-mute hover:text-paper"
-          }`}
-        >
-          {link.label}
-        </a>
-      ))}
+    <div className="flex min-w-0 items-center justify-between gap-3">
+      <nav className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+        {LINKS.map((link) => {
+          const isActive = active(link.href);
+          return (
+            <a
+              key={link.href}
+              href={link.href}
+              className={`relative shrink-0 px-2.5 py-1.5 font-mono text-[11px] tracking-[0.1em] transition sm:px-3 ${
+                isActive ? "text-amber" : "text-mute hover:text-paper"
+              }`}
+            >
+              {link.label}
+              {isActive && (
+                <span className="absolute inset-x-2.5 -bottom-[0.95rem] h-px bg-amber sm:inset-x-3" />
+              )}
+            </a>
+          );
+        })}
+      </nav>
+
       {!authDisabled() && (
         <button
           type="button"
           onClick={logout}
-          className="shrink-0 font-mono text-xs tracking-wide text-mute hover:text-paper"
+          className="shrink-0 font-mono text-[11px] tracking-[0.1em] text-mute transition hover:text-paper"
         >
           Log out
         </button>
       )}
-    </nav>
+    </div>
   );
 }

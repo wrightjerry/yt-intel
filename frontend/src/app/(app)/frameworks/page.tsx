@@ -11,7 +11,8 @@ import {
   type FrameworkVideoRow,
   type TranscriptJob,
 } from "@/lib/api";
-import { ChannelAvatar } from "@/components/ChannelAvatar";
+import { ChannelChipRow, PageHero, SubTabNav } from "@/components/PageHero";
+import { WorkflowGate } from "@/components/WorkflowGate";
 import { fmtDate, fmtDuration, fmtInt, fmtRatio, fmtTimestamp, qualityClass } from "@/lib/format";
 import { CohortsPanel } from "./CohortsPanel";
 import { TitlesPanel } from "./TitlesPanel";
@@ -230,64 +231,67 @@ function FrameworksPage() {
     else setSelected(new Set(videos.map((v) => v.id)));
   }
 
+  const needsChannels = channels.length === 0;
+  const needsTranscripts =
+    Boolean(channelId && coverage) && (coverage?.eligible ?? 0) === 0;
+
   return (
-    <div className="min-w-0 space-y-8">
-      <section className="flex min-w-0 flex-col gap-2">
-        <h1 className="text-3xl font-medium tracking-tight">Frameworks</h1>
-        <p className="max-w-2xl text-sm text-mute">
-          Reverse-engineer how winners are built — evidence, not advice. Prepare chunks first (free),
-          then Extract structure (LLM). Structure tab inspects sections, hooks, and archetype.
-        </p>
-      </section>
+    <div className="page-enter min-w-0 space-y-8 sm:space-y-10">
+      <PageHero
+        title="Frameworks"
+        description={
+          <>
+            Reverse-engineer how winners are built — evidence, not advice. Prepare chunks first
+            (free), then Extract structure (LLM). Structure inspects sections, hooks, and archetype.
+          </>
+        }
+        needs={["Competitors ingest", "Transcripts (usable)", "Frameworks"]}
+      />
 
-      {error && <p className="text-sm text-rust">{error}</p>}
+      {error && (
+        <div className="border border-rust/50 bg-rust/10 px-4 py-3 text-sm" role="alert">
+          {error}
+        </div>
+      )}
 
-      <section className="flex flex-wrap gap-2">
-        {channels.map((c) => {
-          const on = c.id === channelId;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setParams({ channel: c.id })}
-              className={`flex items-center gap-2 border px-3 py-1.5 text-sm ${
-                on ? "border-amber text-amber" : "border-line hover:border-amber"
-              }`}
-            >
-              <ChannelAvatar src={c.thumbnail_url} title={c.title} size={20} />
-              {c.title}
-            </button>
-          );
-        })}
-      </section>
+      {needsChannels && (
+        <WorkflowGate
+          title="Ingest a channel first"
+          body="Frameworks run on videos you already stored. Add a competitor on Competitors, then fetch transcripts."
+          href="/"
+          cta="Go to Competitors"
+        />
+      )}
+
+      <ChannelChipRow
+        channels={channels}
+        activeId={channelId}
+        onSelect={(id) => setParams({ channel: id })}
+      />
+
+      {needsTranscripts && channelId && (
+        <WorkflowGate
+          title="Usable transcripts required"
+          body="Structure extraction only runs on long-form videos with excellent, good, or usable transcripts. Fetch transcripts for this channel before analyzing frameworks."
+          href={`/transcripts?channel=${encodeURIComponent(channelId)}`}
+          cta="Go to Transcripts"
+        />
+      )}
 
       {channelId && (
         <>
-          <nav className="flex flex-wrap gap-4 border-b border-line pb-2">
-            {(
-              [
-                ["analyze", "Analyze", false],
-                ["structure", "Structure", false],
-                ["cohorts", "Cohorts", false],
-                ["titles", "Titles", false],
-              ] as const
-            ).map(([key, label, soon]) => (
-              <button
-                key={key}
-                type="button"
-                disabled={soon}
-                onClick={() => !soon && setParams({ tab: key })}
-                className={`font-mono text-xs tracking-wide ${
-                  tab === key ? "text-amber" : soon ? "cursor-not-allowed text-mute/50" : "text-mute hover:text-paper"
-                }`}
-              >
-                {label}
-                {soon ? <span className="ml-1 text-[10px]">soon</span> : null}
-              </button>
-            ))}
-          </nav>
+          <SubTabNav
+            tabs={[
+              { key: "analyze", label: "Analyze" },
+              { key: "structure", label: "Structure" },
+              { key: "cohorts", label: "Cohorts" },
+              { key: "titles", label: "Titles" },
+            ]}
+            active={tab}
+            onChange={(key) => setParams({ tab: key })}
+          />
 
-          {tab === "analyze" && (
+          {!needsTranscripts && tab === "analyze" && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="font-mono text-[11px] text-mute">
@@ -431,11 +435,11 @@ function FrameworksPage() {
             </>
           )}
 
-          {tab === "structure" && <StructurePanel channelId={channelId} />}
+          {!needsTranscripts && tab === "structure" && <StructurePanel channelId={channelId} />}
 
-          {tab === "cohorts" && <CohortsPanel channelId={channelId} />}
+          {!needsTranscripts && tab === "cohorts" && <CohortsPanel channelId={channelId} />}
 
-          {tab === "titles" && <TitlesPanel channelId={channelId} />}
+          {!needsTranscripts && tab === "titles" && <TitlesPanel channelId={channelId} />}
         </>
       )}
     </div>

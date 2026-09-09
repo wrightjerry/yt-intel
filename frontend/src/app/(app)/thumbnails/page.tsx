@@ -11,7 +11,8 @@ import {
   type ThumbnailVideoRow,
   type TranscriptJob,
 } from "@/lib/api";
-import { ChannelAvatar } from "@/components/ChannelAvatar";
+import { ChannelChipRow, PageHero, SubTabNav } from "@/components/PageHero";
+import { WorkflowGate } from "@/components/WorkflowGate";
 import { fmtInt, fmtRatio, qualityClass } from "@/lib/format";
 import { CohortsPanel } from "./CohortsPanel";
 
@@ -197,63 +198,77 @@ function ThumbnailsPage() {
     else setSelected(new Set(videos.map((v) => v.id)));
   }
 
+  const needsChannels = channels.length === 0;
+  const needsAcquire =
+    Boolean(channelId && coverage) && tab !== "acquire" && (coverage?.stored ?? 0) === 0;
+  const needsAnalyze =
+    Boolean(channelId && coverage) && tab === "cohorts" && (coverage?.analyzed ?? 0) === 0;
+
   return (
-    <div className="min-w-0 space-y-8">
-      <section className="flex min-w-0 flex-col gap-2">
-        <h1 className="text-3xl font-medium tracking-tight">Thumbnails</h1>
-        <p className="max-w-2xl text-sm text-mute">
-          Preserve original packaging, then reverse-engineer visual patterns. Relative performance
-          only — not CTR.
-        </p>
-      </section>
+    <div className="page-enter min-w-0 space-y-8 sm:space-y-10">
+      <PageHero
+        title="Thumbnails"
+        description={
+          <>
+            Preserve original packaging, then reverse-engineer visual patterns. Independent of
+            Transcripts and Audience — only needs ingested videos.
+          </>
+        }
+        needs={["Competitors ingest", "Acquire", "Inspect / Cohorts"]}
+      />
 
-      {error && <p className="text-sm text-rust">{error}</p>}
+      {error && (
+        <div className="border border-rust/50 bg-rust/10 px-4 py-3 text-sm" role="alert">
+          {error}
+        </div>
+      )}
 
-      <section className="flex flex-wrap gap-2">
-        {channels.map((c) => {
-          const on = c.id === channelId;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setParams({ channel: c.id })}
-              className={`flex items-center gap-2 border px-3 py-1.5 text-sm ${
-                on ? "border-amber text-amber" : "border-line hover:border-amber"
-              }`}
-            >
-              <ChannelAvatar src={c.thumbnail_url} title={c.title} size={20} />
-              {c.title}
-            </button>
-          );
-        })}
-      </section>
+      {needsChannels && (
+        <WorkflowGate
+          title="Ingest a channel first"
+          body="Thumbnails attach to videos you already stored. Add a competitor on Competitors, then acquire originals here."
+          href="/"
+          cta="Go to Competitors"
+        />
+      )}
+
+      <ChannelChipRow
+        channels={channels}
+        activeId={channelId}
+        onSelect={(id) => setParams({ channel: id })}
+      />
 
       {channelId && (
         <>
-          <nav className="flex flex-wrap gap-4 border-b border-line pb-2">
-            {(
-              [
-                ["acquire", "Acquire", false],
-                ["inspect", "Inspect", false],
-                ["cohorts", "Cohorts", false],
-              ] as const
-            ).map(([key, label, soon]) => (
-              <button
-                key={key}
-                type="button"
-                disabled={soon}
-                onClick={() => !soon && setParams({ tab: key })}
-                className={`font-mono text-xs tracking-wide ${
-                  tab === key ? "text-amber" : soon ? "cursor-not-allowed text-mute/50" : "text-mute hover:text-paper"
-                }`}
-              >
-                {label}
-                {soon ? <span className="ml-1 text-[10px]">soon</span> : null}
-              </button>
-            ))}
-          </nav>
+          <SubTabNav
+            tabs={[
+              { key: "acquire", label: "Acquire" },
+              { key: "inspect", label: "Inspect" },
+              { key: "cohorts", label: "Cohorts" },
+            ]}
+            active={tab}
+            onChange={(key) => setParams({ tab: key })}
+          />
 
-          {tab === "acquire" && (
+          {needsAcquire && (
+            <WorkflowGate
+              title="Acquire thumbnails first"
+              body="Inspect and Cohorts need stored thumbnail assets. Use Acquire to download originals for this channel."
+              href={`/thumbnails?channel=${encodeURIComponent(channelId)}`}
+              cta="Go to Acquire"
+            />
+          )}
+
+          {needsAnalyze && !needsAcquire && (
+            <WorkflowGate
+              title="Analyze thumbnails first"
+              body="Cohorts compare visual patterns on analyzed assets. Switch to Acquire and run Analyze selected or Analyze 15."
+              href={`/thumbnails?channel=${encodeURIComponent(channelId)}`}
+              cta="Go to Acquire"
+            />
+          )}
+
+          {!needsAcquire && !needsAnalyze && tab === "acquire" && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="font-mono text-[11px] text-mute">
@@ -400,9 +415,11 @@ function ThumbnailsPage() {
             </>
           )}
 
-          {tab === "inspect" && <InspectPanel channelId={channelId} />}
+          {tab === "inspect" && !needsAcquire && <InspectPanel channelId={channelId} />}
 
-          {tab === "cohorts" && <CohortsPanel channelId={channelId} />}
+          {tab === "cohorts" && !needsAcquire && !needsAnalyze && (
+            <CohortsPanel channelId={channelId} />
+          )}
         </>
       )}
     </div>

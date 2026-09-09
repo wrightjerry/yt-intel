@@ -14,6 +14,8 @@ import {
   type TranscriptJob,
 } from "@/lib/api";
 import { ChannelAvatar } from "@/components/ChannelAvatar";
+import { ChannelSelect, PageHero, SubTabNav } from "@/components/PageHero";
+import { WorkflowGate } from "@/components/WorkflowGate";
 import { fmtDate, fmtInt, fmtRatio, qualityClass } from "@/lib/format";
 
 const TICK_COUNTS = [10, 20, 30];
@@ -433,92 +435,94 @@ function AudiencePage() {
   }
 
   return (
-    <div className="space-y-8">
-      <section className="flex flex-col gap-2">
-        <h1 className="text-3xl font-medium tracking-tight">Audience</h1>
-        <p className="max-w-2xl text-sm text-mute">
-          Collect stores comments. Insights reads labels on one video. Demand ranks recurring
-          asks across the channel. Original comment text is never rewritten.
-        </p>
-      </section>
+    <div className="page-enter space-y-8 sm:space-y-10">
+      <PageHero
+        title="Audience"
+        description={
+          <>
+            Collect stores comments. Insights labels one video. Demand ranks recurring asks across
+            the channel. Independent of Transcripts and Frameworks.
+          </>
+        }
+        needs={["Competitors ingest", "Collect comments", "Insights / Demand"]}
+      />
 
-      {error && <p className="text-sm text-rust">{error}</p>}
+      {error && (
+        <div className="border border-rust/50 bg-rust/10 px-4 py-3 text-sm" role="alert">
+          {error}
+        </div>
+      )}
 
-      <label className="block max-w-md text-xs text-mute">
-        Channel
-        <select
-          className="mt-1 block w-full border border-line bg-ink px-3 py-2 text-sm text-paper"
-          value={channelId}
-          onChange={(e) => setParams({ channel: e.target.value, status: "", video: null })}
-        >
-          <option value="">Select a channel</option>
-          {overview.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title} · {c.coverage_pct.toFixed(1)}% · {c.missing} missing
-            </option>
-          ))}
-        </select>
-      </label>
+      {overview.length === 0 && !error && (
+        <WorkflowGate
+          title="Ingest a channel first"
+          body="Audience tools need stored long-form videos. Add a competitor on Competitors, then collect comments here."
+          href="/"
+          cta="Go to Competitors"
+        />
+      )}
 
-      {!channelId && (
-        <div className="grid gap-4 md:grid-cols-2">
+      <ChannelSelect
+        value={channelId}
+        onChange={(id) => setParams({ channel: id, status: "", video: null })}
+        options={overview.map((c) => ({
+          id: c.id,
+          label: `${c.title} · ${c.coverage_pct.toFixed(1)}% · ${c.missing} missing`,
+        }))}
+      />
+
+      {!channelId && overview.length > 0 && (
+        <div className="grid gap-3 md:grid-cols-2">
           {overview.map((c) => (
             <button
               key={c.id}
               type="button"
               onClick={() => setParams({ channel: c.id, tab: "collect", video: null })}
-              className="flex items-start gap-4 border border-line p-4 text-left hover:border-amber"
+              className="flex items-start gap-4 border border-line/90 bg-ink/30 p-4 text-left transition hover:border-amber/50 hover:bg-amber/[0.04]"
             >
               <ChannelAvatar src={c.thumbnail_url} title={c.title} size={48} />
               <div className="min-w-0 flex-1">
-                <div className="font-medium">{c.title}</div>
+                <div className="font-medium text-paper">{c.title}</div>
                 <p className="mt-1 font-mono text-[11px] text-mute">
                   {c.collected} collected · {c.missing} missing · {fmtInt(c.comment_count)} comments
                 </p>
-                <div className="mt-2 h-1.5 overflow-hidden bg-line">
-                  <div className="h-full bg-amber" style={{ width: `${Math.min(c.coverage_pct, 100)}%` }} />
+                <div className="mt-2 h-1 overflow-hidden bg-line/80">
+                  <div className="h-full bg-amber/80" style={{ width: `${Math.min(c.coverage_pct, 100)}%` }} />
                 </div>
-                <p className="mt-2 font-mono text-xs text-amber">{c.coverage_pct.toFixed(1)}% videos with comments</p>
+                <p className="mt-2 font-mono text-xs text-amber">
+                  {c.coverage_pct.toFixed(1)}% videos with comments
+                </p>
               </div>
             </button>
           ))}
-          {overview.length === 0 && <p className="text-sm text-mute">Ingest a competitor first.</p>}
         </div>
       )}
 
       {channelId && counts && (
         <>
-          <section className="flex flex-wrap items-baseline justify-between gap-3">
+          <section className="flex flex-wrap items-end justify-between gap-4 border border-line/90 bg-gradient-to-r from-amber/[0.05] to-transparent px-4 py-4 sm:px-5">
             <div>
-              <h2 className="text-xl font-medium">{channel?.title ?? "Channel"}</h2>
-              <p className="mt-1 font-mono text-xs text-mute">
-                {fmtInt(counts.longform_count)} long-form · {fmtInt(counts.comment_count)} comments stored ·{" "}
-                {fmtInt(counts.pending)} jobs
+              <h2 className="text-xl font-medium text-paper">{channel?.title ?? "Channel"}</h2>
+              <p className="mt-1 font-mono text-[11px] tracking-[0.06em] text-mute">
+                {fmtInt(counts.longform_count)} long-form · {fmtInt(counts.comment_count)} comments
+                stored · {fmtInt(counts.pending)} jobs
               </p>
             </div>
-            <span className="font-mono text-2xl text-amber">{counts.coverage_pct.toFixed(1)}%</span>
+            <div className="text-right">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-mute">Coverage</p>
+              <p className="font-mono text-2xl text-amber">{counts.coverage_pct.toFixed(1)}%</p>
+            </div>
           </section>
 
-          <nav className="flex gap-6 border-b border-line">
-            {(
-              [
-                ["collect", "Collect"],
-                ["insights", "Insights"],
-                ["demand", "Demand"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setParams({ tab: key })}
-                className={`-mb-px border-b-2 pb-2 text-sm ${
-                  tab === key ? "border-amber text-amber" : "border-transparent text-mute hover:text-paper"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
+          <SubTabNav
+            tabs={[
+              { key: "collect", label: "Collect" },
+              { key: "insights", label: "Insights" },
+              { key: "demand", label: "Demand" },
+            ]}
+            active={tab}
+            onChange={(key) => setParams({ tab: key })}
+          />
 
           {tab === "collect" && (
             <CollectTab
@@ -544,7 +548,16 @@ function AudiencePage() {
             />
           )}
 
-          {tab === "insights" && (
+          {tab === "insights" && (counts.comment_count ?? 0) === 0 && (
+            <WorkflowGate
+              title="Collect comments first"
+              body="Insights labels comments on a video. Use Collect to pull comment threads, then open Insights."
+              href={channelId ? `/audience?channel=${encodeURIComponent(channelId)}&tab=collect` : "/audience"}
+              cta="Go to Collect"
+            />
+          )}
+
+          {tab === "insights" && (counts.comment_count ?? 0) > 0 && (
             <InsightsTab
               collectedVideos={collectedVideos}
               openVideo={openVideo}
@@ -557,7 +570,16 @@ function AudiencePage() {
             />
           )}
 
-          {tab === "demand" && (
+          {tab === "demand" && (counts.comment_count ?? 0) === 0 && (
+            <WorkflowGate
+              title="Collect & classify comments first"
+              body="Demand clusters recurring asks from labeled comments. Collect threads on Collect, run Classify, then build Demand."
+              href={channelId ? `/audience?channel=${encodeURIComponent(channelId)}&tab=collect` : "/audience"}
+              cta="Go to Collect"
+            />
+          )}
+
+          {tab === "demand" && (counts.comment_count ?? 0) > 0 && (
             <DemandTab
               board={demandBoard}
               detail={demandDetail}
