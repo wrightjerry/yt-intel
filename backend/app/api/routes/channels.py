@@ -4,7 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.auth.caps import assert_can_add_channel, assert_can_enqueue_job
+from app.auth.caps import (
+    assert_can_add_channel,
+    assert_can_enqueue_job,
+    assert_can_spend_youtube_quota,
+    youtube_quota_snapshot,
+)
 from app.auth.context import WorkspaceContext
 from app.auth.deps import get_workspace_context
 from app.auth.ownership import require_channel, require_job, require_video

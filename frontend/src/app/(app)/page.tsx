@@ -239,7 +239,7 @@ export default function HomePage() {
         {error && (
           <div className="border border-rust/50 bg-rust/10 px-4 py-3 text-sm text-paper" role="alert">
             <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-rust">
-              Something went wrong
+              {/limit reached/i.test(error) ? "Unable to add more" : "Unable to add channel"}
             </p>
             <p className="mt-1.5 leading-relaxed">{error}</p>
           </div>

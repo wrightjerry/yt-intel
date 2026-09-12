@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     youtube_daily_quota: int = 10_000
+    # Per-workspace share of the shared Google project key (UI + hard enqueue guard).
+    workspace_youtube_daily_quota: int = 2_000
+    # Stop new YouTube work when project remaining falls below this (shared-key safety net).
+    youtube_project_reserve: int = 500
     youtube_max_playlist_pages: int = 500
     youtube_timeout_connect: float = 10.0
     youtube_timeout_read: float = 30.0

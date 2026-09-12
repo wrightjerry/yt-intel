@@ -133,6 +133,10 @@ class QuotaSummary(BaseModel):
     used_units: int
     daily_budget: int
     remaining_estimate: int
+    project_used_units: int = 0
+    project_daily_budget: int = 10_000
+    project_remaining_estimate: int = 10_000
+    block_reason: str | None = None
 
 
 class TranscriptCoverage(BaseModel):
