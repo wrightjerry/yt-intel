@@ -19,10 +19,30 @@ from app.transcripts.types import PARSER_VERSION
 log = get_logger("transcripts.pipeline")
 
 OUTLIER_BUCKETS = {"major_outlier", "breakout", "strong"}
+SETTLED_JOB = {"completed", "failed"}
+CLEARED_JOB = "cleared"
+TRANSCRIPT_JOB_TYPE = "fetch_transcript"
 
 
 def _provider(settings=None) -> TranscriptProvider:
     return ApifyTranscriptProvider(settings=settings or get_settings())
+
+
+def clear_settled_transcript_jobs(db: Session, channel_id: str) -> int:
+    rows = (
+        db.query(IngestionJob)
+        .filter(
+            IngestionJob.channel_id == channel_id,
+            IngestionJob.job_type == TRANSCRIPT_JOB_TYPE,
+            IngestionJob.status.in_(SETTLED_JOB),
+        )
+        .all()
+    )
+    for job in rows:
+        job.status = CLEARED_JOB
+    db.commit()
+    log.info("transcript_jobs_cleared", channel_id=channel_id, count=len(rows))
+    return len(rows)
 
 
 def existing_open_job(db: Session, youtube_video_id: str) -> IngestionJob | None:
@@ -138,10 +158,16 @@ def enqueue_for_channel(
                 continue
         elif mode == "selected":
             force_this = force
+            if not force_this and t and t.quality_status in GOOD_QUALITY:
+                continue
         elif mode == "outliers":
             force_this = force
+            if not force_this and t and t.quality_status in GOOD_QUALITY:
+                continue
         else:
             force_this = force
+            if not force_this and t and t.quality_status in GOOD_QUALITY:
+                continue
 
         job = enqueue_transcript_job(db, video, force=force_this)
         if job:

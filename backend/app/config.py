@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     bucket_major: float = 4.0
 
     worker_poll_seconds: float = 1.0
+    # Parallel in-process claim loops (one job per loop at a time).
+    worker_concurrency: int = 4
+    # Soft cap: prefer not to claim more running jobs for a workspace than this.
+    workspace_max_running_jobs: int = 4
     stale_running_seconds: int = 120
     stale_transcript_seconds: int = 600
     stale_comment_seconds: int = 300
@@ -76,8 +80,8 @@ class Settings(BaseSettings):
     dev_workspace_id: str = "00000000-0000-0000-0000-000000000001"
 
     workspace_max_channels: int = 10
-    workspace_max_jobs_per_day: int = 50
-    workspace_max_thumbnail_analyze_per_day: int = 30
+    workspace_max_jobs_per_day: int = 50  # override with WORKSPACE_MAX_JOBS_PER_DAY (local: 10000)
+    workspace_max_thumbnail_analyze_per_day: int = 30  # override with WORKSPACE_MAX_THUMBNAIL_ANALYZE_PER_DAY
 
     @property
     def cors_origin_list(self) -> list[str]:

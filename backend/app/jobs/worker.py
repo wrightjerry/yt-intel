@@ -23,7 +23,8 @@ from app.thumbnails.pipeline import fetch_one as fetch_thumbnail
 log = get_logger("jobs.worker")
 
 _stop = threading.Event()
-_thread: threading.Thread | None = None
+_threads: list[threading.Thread] = []
+_reclaim_lock = threading.Lock()
 
 
 def pid_is_alive(pid: int) -> bool:
@@ -121,31 +122,41 @@ def reclaim_stale_jobs(db: Session, stale_seconds: int, *, job_type: str | None 
     return len(ids)
 
 
-def claim_next_job(db: Session) -> IngestionJob | None:
+def claim_next_job(db: Session, *, max_per_workspace: int | None = None) -> IngestionJob | None:
     # Prefer short channel-refresh ingest over long LLM analyze/classify queues
     # so "Refresh stats" is not starved behind Extract structure jobs.
+    # Soft per-workspace running cap keeps one account from filling every worker.
+    settings = get_settings()
+    cap = settings.workspace_max_running_jobs if max_per_workspace is None else max_per_workspace
+    cap = max(1, int(cap))
     row = db.execute(
         text(
             """
             UPDATE ingestion_jobs
             SET status = 'running'
             WHERE id = (
-                SELECT id FROM ingestion_jobs
-                WHERE status IN ('pending', 'retrying')
+                SELECT j.id FROM ingestion_jobs j
+                WHERE j.status IN ('pending', 'retrying')
+                  AND (
+                    SELECT COUNT(*) FROM ingestion_jobs r
+                    WHERE r.workspace_id = j.workspace_id
+                      AND r.status = 'running'
+                  ) < :max_per_ws
                 ORDER BY
-                  CASE job_type
+                  CASE j.job_type
                     WHEN 'ingest_channel' THEN 0
                     WHEN 'fetch_transcript' THEN 1
                     WHEN 'fetch_comments' THEN 2
                     ELSE 3
                   END,
-                  created_at
-                FOR UPDATE SKIP LOCKED
+                  j.created_at
+                FOR UPDATE OF j SKIP LOCKED
                 LIMIT 1
             )
             RETURNING id
             """
-        )
+        ),
+        {"max_per_ws": cap},
     ).first()
     if not row:
         return None
@@ -156,17 +167,27 @@ def claim_next_job(db: Session) -> IngestionJob | None:
     return job
 
 
+def _maybe_reclaim(db: Session) -> None:
+    """Only one worker thread reclaims at a time to avoid stampedes."""
+    if not _reclaim_lock.acquire(blocking=False):
+        return
+    try:
+        settings = get_settings()
+        reclaim_orphaned_running_jobs(db)
+        reclaim_stale_jobs(db, settings.stale_running_seconds, job_type="ingest_channel")
+        reclaim_stale_jobs(db, settings.stale_transcript_seconds, job_type="fetch_transcript")
+        reclaim_stale_jobs(db, settings.stale_comment_seconds, job_type="fetch_comments")
+        reclaim_stale_jobs(db, settings.stale_classify_seconds, job_type="classify_comments")
+        reclaim_stale_jobs(db, settings.stale_cluster_seconds, job_type="cluster_comments")
+        reclaim_stale_jobs(db, settings.stale_analyze_seconds, job_type="analyze_content")
+        reclaim_stale_jobs(db, settings.stale_thumbnail_fetch_seconds, job_type="fetch_thumbnail")
+        reclaim_stale_jobs(db, settings.stale_thumbnail_analyze_seconds, job_type="analyze_thumbnail")
+    finally:
+        _reclaim_lock.release()
+
+
 def process_one(db: Session) -> bool:
-    settings = get_settings()
-    reclaim_orphaned_running_jobs(db)
-    reclaim_stale_jobs(db, settings.stale_running_seconds, job_type="ingest_channel")
-    reclaim_stale_jobs(db, settings.stale_transcript_seconds, job_type="fetch_transcript")
-    reclaim_stale_jobs(db, settings.stale_comment_seconds, job_type="fetch_comments")
-    reclaim_stale_jobs(db, settings.stale_classify_seconds, job_type="classify_comments")
-    reclaim_stale_jobs(db, settings.stale_cluster_seconds, job_type="cluster_comments")
-    reclaim_stale_jobs(db, settings.stale_analyze_seconds, job_type="analyze_content")
-    reclaim_stale_jobs(db, settings.stale_thumbnail_fetch_seconds, job_type="fetch_thumbnail")
-    reclaim_stale_jobs(db, settings.stale_thumbnail_analyze_seconds, job_type="analyze_thumbnail")
+    _maybe_reclaim(db)
     job = claim_next_job(db)
     if not job:
         return False
@@ -205,16 +226,16 @@ def process_one(db: Session) -> bool:
     return True
 
 
-def worker_loop() -> None:
+def worker_loop(worker_index: int = 0) -> None:
     settings = get_settings()
     factory = get_session_factory()
-    log.info("worker_started")
+    log.info("worker_started", worker_index=worker_index)
     while not _stop.is_set():
         db = factory()
         try:
             did = process_one(db)
         except Exception:
-            log.exception("worker_loop_error")
+            log.exception("worker_loop_error", worker_index=worker_index)
             did = False
         finally:
             db.close()
@@ -223,15 +244,26 @@ def worker_loop() -> None:
 
 
 def start_worker() -> None:
-    global _thread
-    if _thread and _thread.is_alive():
+    global _threads
+    alive = [t for t in _threads if t.is_alive()]
+    if alive:
         return
     _stop.clear()
-    _thread = threading.Thread(target=worker_loop, name="yt-intel-worker", daemon=True)
-    _thread.start()
+    n = max(1, int(get_settings().worker_concurrency))
+    _threads = []
+    for i in range(n):
+        t = threading.Thread(
+            target=worker_loop,
+            name=f"yt-intel-worker-{i}",
+            args=(i,),
+            daemon=True,
+        )
+        t.start()
+        _threads.append(t)
+    log.info("workers_started", count=n)
 
 
 def stop_worker() -> None:
     _stop.set()
-    if _thread:
-        _thread.join(timeout=5)
+    for t in _threads:
+        t.join(timeout=5)

@@ -22,7 +22,6 @@ from app.ingestion.pipeline import (
     list_open_jobs,
 )
 from app.models import (
-    ApiUsage,
     Channel,
     ChannelBaseline,
     IngestionJob,
@@ -49,8 +48,12 @@ from app.schemas import (
     VideoListResponse,
     VideoRow,
 )
-from app.services.youtube.quota import youtube_quota_day_start
-from app.transcripts.pipeline import coverage_for_channel, enqueue_for_channel, open_transcript_jobs
+from app.transcripts.pipeline import (
+    clear_settled_transcript_jobs,
+    coverage_for_channel,
+    enqueue_for_channel,
+    open_transcript_jobs,
+)
 from app.transcripts.status import matches_transcript_filter, transcript_bucket
 
 router = APIRouter()
@@ -94,23 +97,7 @@ def quota(
     db: Session = Depends(get_db),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
-    settings = get_settings()
-    since = youtube_quota_day_start()
-    used = (
-        db.query(func.coalesce(func.sum(ApiUsage.quota_units), 0))
-        .filter(
-            ApiUsage.occurred_at >= since,
-            ApiUsage.provider == "youtube",
-            ApiUsage.workspace_id == ctx.workspace_id,
-        )
-        .scalar()
-    )
-    used_i = int(used or 0)
-    return QuotaSummary(
-        used_units=used_i,
-        daily_budget=settings.youtube_daily_quota,
-        remaining_estimate=max(0, settings.youtube_daily_quota - used_i),
-    )
+    return QuotaSummary(**youtube_quota_snapshot(db, ctx.workspace_id))
 
 
 @router.post("/channels", response_model=JobOut)
@@ -121,6 +108,7 @@ def add_channel(
 ):
     assert_can_add_channel(db, ctx.workspace_id)
     assert_can_enqueue_job(db, ctx.workspace_id)
+    assert_can_spend_youtube_quota(db, ctx.workspace_id)
     job = enqueue_ingest(db, body.input, workspace_id=ctx.workspace_id)
     return job
 
@@ -245,6 +233,7 @@ def refresh_channel(
 ):
     channel = require_channel(db, ctx.workspace_id, channel_id)
     assert_can_enqueue_job(db, ctx.workspace_id)
+    assert_can_spend_youtube_quota(db, ctx.workspace_id)
     job = enqueue_ingest(db, channel.youtube_channel_id, workspace_id=ctx.workspace_id)
     job.channel_id = channel.id
     db.commit()
@@ -551,6 +540,7 @@ def transcript_jobs(
         .filter(
             IngestionJob.channel_id == channel_id,
             IngestionJob.job_type == "fetch_transcript",
+            IngestionJob.status != "cleared",
         )
         .order_by(IngestionJob.created_at.desc())
         .limit(limit)
@@ -586,6 +576,16 @@ def transcript_jobs(
             )
         )
     return items
+
+
+@router.post("/channels/{channel_id}/transcripts/jobs/clear")
+def transcript_clear_jobs(
+    channel_id: str,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    channel = require_channel(db, ctx.workspace_id, channel_id)
+    return {"cleared": clear_settled_transcript_jobs(db, channel.id)}
 
 
 @router.get("/channels/{channel_id}/transcripts/usage", response_model=TranscriptUsage)

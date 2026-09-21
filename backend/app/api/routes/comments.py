@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.auth.caps import assert_can_enqueue_job
+from app.auth.caps import assert_can_enqueue_job, assert_can_spend_youtube_quota
 from app.auth.context import WorkspaceContext
 from app.auth.deps import get_workspace_context
 from app.auth.ownership import require_channel, require_video
@@ -294,6 +294,7 @@ def fetch_comments(
     if body.target == "selected" and not body.video_ids:
         raise HTTPException(400, "video_ids required for selected target")
     assert_can_enqueue_job(db, ctx.workspace_id)
+    assert_can_spend_youtube_quota(db, ctx.workspace_id)
     jobs = enqueue_for_channel(
         db,
         channel.id,
@@ -322,6 +323,7 @@ def refresh_comment_counts(
     videos = query.all()
     if body.video_ids and len(videos) != len(set(body.video_ids)):
         raise HTTPException(400, "One or more video_ids were not found on this channel")
+    assert_can_spend_youtube_quota(db, ctx.workspace_id)
     client = YouTubeClient()
     try:
         start = len(client.calls)

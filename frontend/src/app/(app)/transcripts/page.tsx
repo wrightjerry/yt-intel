@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   api,
@@ -121,6 +121,7 @@ function TranscriptsPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
+  const loadSeq = useRef(0);
 
   const channel = overview.find((c) => c.id === channelId) ?? null;
 
@@ -138,6 +139,7 @@ function TranscriptsPage() {
   }
 
   async function loadChannel(id: string) {
+    const seq = ++loadSeq.current;
     const { sort, order } = listSort(fetchPick);
     const [cov, vid, jobList, use] = await Promise.all([
       api.transcriptCoverage(id),
@@ -152,11 +154,15 @@ function TranscriptsPage() {
       api.transcriptJobs(id),
       api.transcriptUsage(id),
     ]);
+    if (seq !== loadSeq.current) {
+      return { coverage: cov, jobs: jobList, stale: true as const };
+    }
     setCoverage(cov);
     setVideos(vid.items);
     setTotal(vid.total);
     setJobs(jobList);
     setUsage(use);
+    return { coverage: cov, jobs: jobList, stale: false as const };
   }
 
   useEffect(() => {
@@ -182,37 +188,80 @@ function TranscriptsPage() {
 
   useEffect(() => {
     if (!watching || !channelId) return;
-    const t = setInterval(async () => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    async function tick() {
       try {
-        await loadChannel(channelId);
+        const result = await loadChannel(channelId);
+        if (cancelled || result.stale) {
+          if (!cancelled) timer = setTimeout(tick, 2000);
+          return;
+        }
         await loadOverview();
-        const cov = await api.transcriptCoverage(channelId);
-        if (cov.pending_jobs === 0) setWatching(false);
+        if (cancelled) return;
+        const stillOpen = result.jobs.some((j) =>
+          ["pending", "running", "retrying"].includes(j.status)
+        );
+        if (!stillOpen) {
+          setWatching(false);
+          return;
+        }
       } catch {
         /* keep polling */
       }
-    }, 2000);
-    return () => clearInterval(t);
+      if (!cancelled) timer = setTimeout(tick, 2000);
+    }
+
+    tick();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watching, channelId, quality, q, fetchPick]);
 
   async function enqueue(mode: string, videoIds?: string[]) {
     if (!channelId) return;
+    setError(null);
     setMsg(null);
     try {
       const res = await api.fetchTranscripts(channelId, {
         mode,
         video_ids: videoIds,
+        // Only "Retry failed" force-refetches. Selected/missing skip good transcripts.
         force: mode === "failed",
-        limit: mode === "missing" ? fetchLimit : undefined,
-        pick: mode === "missing" ? fetchPick : undefined,
+        limit: fetchLimit,
+        pick: fetchPick,
       });
-      setMsg(`Enqueued ${res.enqueued} transcript job${res.enqueued === 1 ? "" : "s"}`);
-      if (res.enqueued > 0) setWatching(true);
+      setMsg(
+        res.enqueued
+          ? `Enqueued ${res.enqueued} transcript job${res.enqueued === 1 ? "" : "s"}.`
+          : "Nothing to enqueue."
+      );
+      setWatching(true);
+      setSelected(new Set());
       await loadChannel(channelId);
       await loadOverview();
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Fetch failed");
+      setError(e instanceof Error ? e.message : "Enqueue failed");
+    }
+  }
+
+  async function clearSettledJobs() {
+    if (!channelId) return;
+    setError(null);
+    setMsg(null);
+    try {
+      const res = await api.clearTranscriptJobs(channelId);
+      setMsg(
+        res.cleared
+          ? `Cleared ${res.cleared} settled job${res.cleared === 1 ? "" : "s"}.`
+          : "Nothing settled to clear."
+      );
+      await loadChannel(channelId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Clear failed");
     }
   }
 
@@ -356,8 +405,9 @@ function TranscriptsPage() {
               <p className="mt-1 max-w-2xl text-xs text-mute">
                 The table starts with nothing ticked. Click 10, 20, or 50 to tick that many missing
                 rows in this sort. Latest / oldest / relative performance only reorders the list.
-                Fetch selected sends the ticked set. The gold button fetches from the engine without
-                needing ticks.
+                Fetch selected sends the ticked set (skips videos that already have a good
+                transcript). The gold button fetches missing from the engine without needing ticks.
+                Retry failed is the only action that force-refetches.
               </p>
             </div>
             <div className="flex flex-wrap items-end gap-4">
@@ -448,11 +498,17 @@ function TranscriptsPage() {
                       <th className="bg-ink px-3 py-2">
                         <input
                           type="checkbox"
-                          checked={sortedVideos.length > 0 && sortedVideos.every((v) => selected.has(v.id))}
+                          checked={
+                            sortedVideos.some(isMissingCandidate) &&
+                            sortedVideos.filter(isMissingCandidate).every((v) => selected.has(v.id))
+                          }
                           onChange={(e) => {
                             setAutoSelect(false);
-                            if (e.target.checked) setSelected(new Set(sortedVideos.map((v) => v.id)));
-                            else setSelected(new Set());
+                            if (e.target.checked) {
+                              setSelected(new Set(sortedVideos.filter(isMissingCandidate).map((v) => v.id)));
+                            } else {
+                              setSelected(new Set());
+                            }
                           }}
                         />
                       </th>
@@ -524,7 +580,17 @@ function TranscriptsPage() {
 
             <aside className="flex flex-col gap-4 lg:h-[min(62vh,36rem)]">
               <section className="flex min-h-0 flex-[3] flex-col border border-line">
-                <h3 className="shrink-0 px-3 pt-3 text-sm font-medium">Job queue</h3>
+                <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-3">
+                  <h3 className="text-sm font-medium">Job queue</h3>
+                  <button
+                    type="button"
+                    className="border border-line px-2 py-1 text-xs hover:border-amber disabled:opacity-40"
+                    disabled={!jobs.some((j) => j.status === "completed" || j.status === "failed")}
+                    onClick={() => void clearSettledJobs()}
+                  >
+                    Clear
+                  </button>
+                </div>
                 <ul className="mt-3 min-h-0 max-h-56 flex-1 space-y-2 overflow-y-auto px-3 pb-3 lg:max-h-none">
                   {jobs.length === 0 && <li className="text-xs text-mute">No transcript jobs yet.</li>}
                   {sortJobsForQueue(jobs).map((j) => (

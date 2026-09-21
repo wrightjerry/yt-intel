@@ -662,7 +662,16 @@ export type FrameworkStructureDetail = {
 };
 
 export const api = {
-  quota: () => request<{ used_units: number; daily_budget: number; remaining_estimate: number }>("/api/quota"),
+  quota: () =>
+    request<{
+      used_units: number;
+      daily_budget: number;
+      remaining_estimate: number;
+      project_used_units: number;
+      project_daily_budget: number;
+      project_remaining_estimate: number;
+      block_reason: "workspace" | "project" | null;
+    }>("/api/quota"),
   channels: () => request<ChannelListItem[]>("/api/channels"),
   addChannel: (input: string) => request<Job>("/api/channels", { method: "POST", body: JSON.stringify({ input }) }),
   job: (id: string) => request<Job>(`/api/jobs/${id}`),
@@ -687,6 +696,8 @@ export const api = {
   transcriptCoverage: (id: string) => request<TranscriptCoverage>(`/api/channels/${id}/transcripts/coverage`),
   transcriptsOverview: () => request<TranscriptChannelSummary[]>("/api/transcripts/overview"),
   transcriptJobs: (id: string) => request<TranscriptJob[]>(`/api/channels/${id}/transcripts/jobs?limit=200`),
+  clearTranscriptJobs: (id: string) =>
+    request<{ cleared: number }>(`/api/channels/${id}/transcripts/jobs/clear`, { method: "POST" }),
   transcriptUsage: (id: string) => request<TranscriptUsage>(`/api/channels/${id}/transcripts/usage?limit=200`),
   fetchTranscripts: (
     id: string,

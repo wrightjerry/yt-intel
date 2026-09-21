@@ -71,6 +71,23 @@ def existing_open_job(db: Session, youtube_video_id: str) -> IngestionJob | None
     )
 
 
+def video_for_analyze_job(db: Session, job: IngestionJob) -> Video | None:
+    """Resolve the video this analyze job was enqueued for.
+
+    youtube_video_id is unique per channel, not globally — the same YouTube id
+    can exist in two workspaces. Thumbnails already scopes this way.
+    """
+    raw = (job.progress or {}).get("video_id")
+    if isinstance(raw, str) and raw:
+        found = db.get(Video, raw)
+        if found is not None:
+            return found
+    q = db.query(Video).filter_by(youtube_video_id=job.input_ref)
+    if job.channel_id:
+        q = q.filter_by(channel_id=job.channel_id)
+    return q.one_or_none()
+
+
 def current_run(db: Session, video_id: str) -> ContentAnalysisRun | None:
     return (
         db.query(ContentAnalysisRun)
@@ -431,7 +448,7 @@ def analyze_one(db: Session, job: IngestionJob, client: ClaudeCompleter | None =
     db.commit()
 
     try:
-        video = db.query(Video).filter_by(youtube_video_id=job.input_ref).one_or_none()
+        video = video_for_analyze_job(db, job)
         if not video:
             job.status = "failed"
             job.error = "Video not found"
@@ -721,10 +738,12 @@ def analyze_one(db: Session, job: IngestionJob, client: ClaudeCompleter | None =
         if job is None:
             return
         run = None
-        if job.input_ref:
-            video = db.query(Video).filter_by(youtube_video_id=job.input_ref).one_or_none()
+        try:
+            video = video_for_analyze_job(db, job)
             if video:
                 run = current_run(db, video.id)
+        except Exception:
+            run = None
         if run:
             run.status = "failed"
             run.error = str(exc)[:2000]

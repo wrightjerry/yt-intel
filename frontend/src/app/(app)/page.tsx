@@ -49,6 +49,10 @@ export default function HomePage() {
     used_units: number;
     remaining_estimate: number;
     daily_budget: number;
+    project_used_units: number;
+    project_daily_budget: number;
+    project_remaining_estimate: number;
+    block_reason: "workspace" | "project" | null;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
@@ -192,19 +196,25 @@ export default function HomePage() {
         {quota && (
           <div className="mt-4 max-w-md">
             <div className="mb-1.5 flex items-baseline justify-between gap-3 font-mono text-[10px] tracking-[0.12em] text-mute">
-              <span>YouTube quota · today</span>
+              <span>Workspace YouTube quota · today</span>
               <span className="text-paper/70">
                 {fmtInt(quota.used_units)} / {fmtInt(quota.daily_budget)}
               </span>
             </div>
             <div className="h-1 overflow-hidden bg-line/80">
               <div
-                className="h-full bg-amber/80 transition-[width] duration-700 ease-out"
+                className={`h-full transition-[width] duration-700 ease-out ${
+                  quota.block_reason ? "bg-amber" : "bg-amber/80"
+                }`}
                 style={{ width: `${quotaPct}%` }}
               />
             </div>
             <p className="mt-1.5 font-mono text-[10px] text-mute">
-              {fmtInt(quota.remaining_estimate)} remaining · resets midnight Pacific
+              {quota.block_reason === "workspace"
+                ? "Workspace daily share used · resets midnight Pacific"
+                : quota.block_reason === "project"
+                  ? `Shared project nearly exhausted (${fmtInt(quota.project_remaining_estimate)} left) · resets midnight Pacific`
+                  : `${fmtInt(quota.remaining_estimate)} remaining of workspace share · resets midnight Pacific`}
             </p>
           </div>
         )}

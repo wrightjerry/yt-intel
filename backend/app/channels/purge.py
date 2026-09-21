@@ -138,7 +138,9 @@ def purge_channel(db: Session, channel: Channel) -> None:
     db.execute(text("DELETE FROM channel_baselines WHERE channel_id = :cid"), params)
     db.execute(text("DELETE FROM channel_snapshots WHERE channel_id = :cid"), params)
 
-    # Job-linked rows, then jobs, then videos + channel
+    # Job-linked rows, then jobs, then videos + channel.
+    # Keep api_usage rows (quota ledger): only detach the job FK so Google spend
+    # still counts after the channel is gone.
     db.execute(
         text(
             "DELETE FROM api_raw_responses WHERE ingestion_job_id IN "
@@ -148,7 +150,7 @@ def purge_channel(db: Session, channel: Channel) -> None:
     )
     db.execute(
         text(
-            "DELETE FROM api_usage WHERE ingestion_job_id IN "
+            "UPDATE api_usage SET ingestion_job_id = NULL WHERE ingestion_job_id IN "
             "(SELECT id FROM ingestion_jobs WHERE channel_id = :cid)"
         ),
         params,

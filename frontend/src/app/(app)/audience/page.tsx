@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   api,
@@ -16,6 +16,7 @@ import {
 import { ChannelAvatar } from "@/components/ChannelAvatar";
 import { ChannelSelect, PageHero, SubTabNav } from "@/components/PageHero";
 import { WorkflowGate } from "@/components/WorkflowGate";
+import { audiencePollPlan } from "@/lib/audienceWatch";
 import { fmtDate, fmtInt, fmtRatio, qualityClass } from "@/lib/format";
 
 const TICK_COUNTS = [10, 20, 30];
@@ -145,6 +146,7 @@ function AudiencePage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [watching, setWatching] = useState(false);
+  const loadSeq = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const [demandFamily, setDemandFamily] = useState<DemandFamily>("request");
   const [demandBoard, setDemandBoard] = useState<DemandBoard | null>(null);
@@ -207,17 +209,22 @@ function AudiencePage() {
   }
 
   async function loadChannel(id: string) {
+    const seq = ++loadSeq.current;
     const [cov, vid, jobList] = await Promise.all([
       api.commentsCoverage(id),
       api.commentVideos(id),
       api.commentJobs(id),
     ]);
+    if (seq !== loadSeq.current) {
+      return { jobs: jobList, stale: true as const };
+    }
     setCoverage(cov);
     setVideos(vid);
     setJobs(jobList);
     if (jobList.some((j) => ["pending", "running", "retrying"].includes(j.status))) {
       setWatching(true);
     }
+    return { jobs: jobList, stale: false as const };
   }
 
   async function loadComments(id: string) {
@@ -264,6 +271,19 @@ function AudiencePage() {
     setClassifyFilter("");
   }, [channelId]);
 
+  // Keep ticks in sync with the active Collect filter (e.g. All → Missing).
+  useEffect(() => {
+    setSelected((prev) => {
+      if (prev.size === 0 || videos.length === 0) return prev;
+      let pool = status ? videos.filter((v) => v.status === status) : videos;
+      if (classifyFilter === "unclassified") pool = pool.filter(needsClassify);
+      if (classifyFilter === "classified") pool = pool.filter(isFullyClassified);
+      const allowed = new Set(pool.map((v) => v.id));
+      const next = new Set([...prev].filter((id) => allowed.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [status, classifyFilter, videos]);
+
   useEffect(() => {
     if (tab !== "insights" || !videoId) {
       if (!videoId) {
@@ -292,29 +312,46 @@ function AudiencePage() {
 
   useEffect(() => {
     if (!watching || !channelId) return;
-    const t = setInterval(async () => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    async function tick() {
       try {
-        await loadChannel(channelId);
-        await loadOverview();
-        const jobList = await api.commentJobs(channelId);
-        const open = jobList.some((j) => ["pending", "running", "retrying"].includes(j.status));
-        if (!open) {
-          setWatching(false);
-          setMsg(null);
+        const result = await loadChannel(channelId);
+        if (cancelled) return;
+        if (result.stale) {
+          timer = setTimeout(tick, 2000);
+          return;
         }
-        if (tab === "insights" && videoId) {
+        await loadOverview();
+        if (cancelled) return;
+        const plan = audiencePollPlan({ jobs: result.jobs, tab, videoId });
+        if (plan.reloadInsights) {
           const data = await api.videoComments(videoId);
+          if (cancelled) return;
           setComments(data.comments);
           setClassifySummary(data.summary);
         }
-        if (tab === "demand") {
+        if (plan.reloadDemand) {
           await loadDemand(channelId, demandFamily, clusterId);
+          if (cancelled) return;
+        }
+        if (!plan.keepWatching) {
+          setWatching(false);
+          setMsg(null);
+          return;
         }
       } catch {
         /* keep polling */
       }
-    }, 2000);
-    return () => clearInterval(t);
+      if (!cancelled) timer = setTimeout(tick, 2000);
+    }
+
+    tick();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watching, channelId, tab, videoId, demandFamily, clusterId]);
 
@@ -362,7 +399,8 @@ function AudiencePage() {
         target: "selected",
         policy: "all",
         video_ids: [...selected],
-        force: true,
+        // Skip already collected / comments_disabled unless we add an explicit re-fetch control.
+        force: false,
         limit: Math.min(selected.size, 30),
       });
       setMsg(
@@ -370,7 +408,7 @@ function AudiencePage() {
           ? `Enqueued ${res.enqueued} comment job${res.enqueued === 1 ? "" : "s"}${
               selected.size > 30 ? ` (cap 30 per click; ${selected.size - 30} still ticked)` : ""
             }`
-          : "Nothing to fetch."
+          : "Nothing new to fetch — already collected, disabled, or still queued."
       );
       if (res.enqueued > 0) setWatching(true);
       await loadChannel(channelId);

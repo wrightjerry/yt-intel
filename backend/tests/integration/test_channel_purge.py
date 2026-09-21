@@ -71,6 +71,10 @@ def _wipe(session):
         ),
         {"cid": YT},
     )
+    # Orphans left after purge (job FK nulled)
+    session.execute(
+        text("DELETE FROM api_usage WHERE endpoint = 'purge_test.quota_keep'"),
+    )
     session.execute(
         text(
             "DELETE FROM provider_runs WHERE ingestion_job_id IN "
@@ -172,6 +176,63 @@ def test_purge_channel_removes_videos_and_jobs(db):
     assert db.get(Channel, channel_id) is None
     assert db.get(Video, video_id) is None
     assert db.get(IngestionJob, job_id) is None
+
+
+def test_purge_channel_keeps_api_usage_for_quota(db):
+    from app.auth.caps import youtube_units_used
+    from app.models import ApiUsage
+
+    collected = datetime(2026, 9, 9, tzinfo=timezone.utc)
+    channel = upsert_channel(
+        db,
+        {
+            "youtube_channel_id": YT,
+            "title": "Quota Keep",
+            "subscriber_count": 1,
+            "hidden_subscriber_count": False,
+            "video_count": 0,
+            "view_count": 0,
+        },
+        collected_at=collected,
+        workspace_id=LEGACY_WORKSPACE_ID,
+    )
+    job = IngestionJob(
+        id=new_id(),
+        job_type="ingest_channel",
+        status="completed",
+        workspace_id=LEGACY_WORKSPACE_ID,
+        channel_id=channel.id,
+        input_ref=YT,
+        provider="youtube",
+    )
+    db.add(job)
+    db.flush()
+    usage_id = new_id()
+    db.add(
+        ApiUsage(
+            id=usage_id,
+            workspace_id=LEGACY_WORKSPACE_ID,
+            provider="youtube",
+            endpoint="purge_test.quota_keep",
+            quota_units=42,
+            ok=True,
+            status_code=200,
+            occurred_at=datetime.now(timezone.utc),
+            ingestion_job_id=job.id,
+        )
+    )
+    db.commit()
+
+    before = youtube_units_used(db, workspace_id=LEGACY_WORKSPACE_ID)
+    purge_channel(db, channel)
+    db.commit()
+
+    row = db.get(ApiUsage, usage_id)
+    assert row is not None
+    assert row.quota_units == 42
+    assert row.ingestion_job_id is None
+    assert row.workspace_id == LEGACY_WORKSPACE_ID
+    assert youtube_units_used(db, workspace_id=LEGACY_WORKSPACE_ID) == before
 
 
 def test_purge_channel_blocks_active_jobs(db):
