@@ -20,14 +20,37 @@ class Settings(BaseSettings):
     apify_auto_fetch_after_ingest: bool = False
     apify_auto_fetch_max: int = 50
     openai_api_key: str = ""
-    openai_model: str = "gpt-4.1-mini"
+    openai_model: str = "gpt-4.1"
+    # Phase 8 production LLM (falls back to openai_model if empty)
+    openai_production_model: str = "gpt-4.1"
+
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-haiku-4-5"
     anthropic_framework_model: str = ""
     anthropic_thumbnail_model: str = ""
+    anthropic_critic_model: str = ""
     content_structure_prompt_version: str = "framework_extractor_v1"
+
+    # Phase 8B long-form script duration (Victoria WPM × minutes)
+    script_default_target_minutes: float = 15.0
+    script_duration_min_minutes: float = 11.0
+    script_duration_max_minutes: float = 20.0
+    narrator_wpm: float = 145.0
+    # Optional spoken-voice notes injected into script prompts (not a Channel Bible)
+    product_voice_notes: str = ""
+
     voyage_api_key: str = ""
     voyage_embedding_model: str = "voyage-4"
+
+    # ElevenLabs (Phase 8C voice — optional until Generate Voice)
+    elevenlabs_api_key: str = ""
+    elevenlabs_voice_id: str = ""
+    elevenlabs_model: str = "eleven_multilingual_v2"
+    production_storage_dir: str = "storage/production"
+
+    # DataForSEO (discovery V1 — optional; app starts without these)
+    dataforseo_login: str = ""
+    dataforseo_password: str = ""
 
     database_url: str = "postgresql+psycopg://ytintel:ytintel@localhost:5433/ytintel"
 
@@ -86,6 +109,16 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def production_llm_model(self) -> str:
+        """OpenAI model for Phase 8 production pipelines."""
+        return (self.openai_production_model or self.openai_model or "gpt-4.1").strip()
+
+    @property
+    def critic_llm_model(self) -> str:
+        """Anthropic model for Phase 8B independent script critic."""
+        return (self.anthropic_critic_model or self.anthropic_model or "claude-haiku-4-5").strip()
 
 
 @lru_cache

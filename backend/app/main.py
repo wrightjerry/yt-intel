@@ -3,7 +3,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.channels import router as channels_router
 from app.api.routes.comments import router as comments_router
+from app.api.routes.discovery import router as discovery_router
 from app.api.routes.frameworks import router as frameworks_router
+from app.api.routes.market import router as market_router
+from app.api.routes.opportunities import router as opportunities_router
+from app.api.routes.production import router as production_router
 from app.api.routes.thumbnails import router as thumbnails_router
 from app.config import get_settings
 from app.jobs.worker import start_worker, stop_worker
@@ -25,6 +29,10 @@ def create_app() -> FastAPI:
     app.include_router(comments_router, prefix="/api")
     app.include_router(frameworks_router, prefix="/api")
     app.include_router(thumbnails_router, prefix="/api")
+    app.include_router(market_router, prefix="/api")
+    app.include_router(opportunities_router, prefix="/api")
+    app.include_router(discovery_router, prefix="/api")
+    app.include_router(production_router, prefix="/api")
 
     @app.get("/")
     def root():

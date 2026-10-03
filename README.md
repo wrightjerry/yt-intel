@@ -22,7 +22,12 @@ This is **not** a generic analytics dashboard. It does not claim CTR, retention,
 | **Phase 5A — Thumbnail acquire** | Done | Thumbnails Acquire tab: download originals into Postgres BYTEA, hash/version, CDN fallback. |
 | **Phase 5B — Thumbnail inspect** | Done | Vision extract (`analyze_thumbnail`) + Inspect 3-pane; Analyze selected / Analyze 15. |
 | **Phase 5C — Thumbnail cohorts** | Done | Deterministic Breakout/Normal/Under visual board + evidence images. |
-| **Phase 6+** | Not started | Cross-channel, opportunity engine. |
+| **Phase 6A — Market spine** | Done | Workspace Market nav: Overview counts + Outlier Radar + channel cohort tags. No LLM. |
+| **Phase 6B — Pattern boards** | Done | Market → Patterns: frameworks / titles / thumbs / title↔thumb aggregates + evidence. |
+| **Phase 6C — Demand + Map** | Done | Cross-channel demand themes + component map (no opportunity scores). |
+| **Phase 7A — Opportunity spine** | Done | Opportunities nav: recompute candidates from Market demand/patterns, scored leaderboard + evidence. No LLM / no fit scores. |
+| **Phase 7B — Fit & packaging** | Done | Novelty / framework / packaging / evergreen / timeliness; profile re-rank without changing facts; differentiation notes. |
+| **Phase 7C — Families & workflow** | Done | Near-duplicate families, watchlist, append-only score history on upsert recompute. LLM explain deferred. |
 
 YouTube daily quota lives on **Competitors** (`/`). Fetch and Classify are separate buttons on Audience Collect.
 
@@ -178,4 +183,5 @@ pytest tests/integration -q
 - Rank by views/subscribers as the primary metric
 - Overwrite snapshot history or rewrite `comments.text_raw`
 - Treat `insider_claim` as verified employment
-- Opportunity scoring / “make this video” (Phase 7)
+- Treat Opportunities as a publish mandate (research suggestions only)
+- Optional LLM “explain” narration for opportunities (deferred)

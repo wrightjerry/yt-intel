@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authDisabled, createClient } from "@/lib/supabase/client";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -13,7 +14,10 @@ export default function LoginPage() {
 
   if (authDisabled()) {
     return (
-      <div className="login-shell flex min-h-screen flex-col items-center justify-center px-6">
+      <div className="login-shell relative flex min-h-screen flex-col items-center justify-center px-6">
+        <div className="absolute right-5 top-5 z-10 sm:right-6 sm:top-6">
+          <ThemeToggle />
+        </div>
         <div className="login-enter w-full max-w-sm space-y-6 text-center">
           <p className="font-mono text-3xl tracking-[0.28em] text-amber sm:text-4xl">YT-INTEL</p>
           <p className="text-sm text-mute">
@@ -56,6 +60,10 @@ export default function LoginPage() {
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
         <div className="login-grid absolute inset-0 opacity-[0.35]" />
         <div className="login-glow absolute left-1/2 top-[28%] h-[42rem] w-[42rem] -translate-x-1/2 -translate-y-1/2 rounded-full" />
+      </div>
+
+      <div className="absolute right-5 top-5 z-20 sm:right-6 sm:top-6">
+        <ThemeToggle />
       </div>
 
       <main className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 py-16">

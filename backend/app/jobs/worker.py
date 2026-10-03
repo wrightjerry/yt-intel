@@ -191,6 +191,29 @@ def process_one(db: Session) -> bool:
     job = claim_next_job(db)
     if not job:
         return False
+    try:
+        _dispatch_job(db, job)
+    except Exception as exc:
+        log.exception("job_dispatch_failed", job_id=job.id, job_type=job.job_type)
+        # Don't leave claimed jobs stuck as running forever
+        try:
+            job.status = "failed"
+            job.error = f"Worker crash: {exc}"[:2000]
+            from app.ingestion.persist import now_utc
+
+            job.finished_at = now_utc()
+            progress = dict(job.progress or {})
+            progress["stage"] = "failed"
+            progress["label"] = "Failed"
+            job.progress = progress
+            db.commit()
+        except Exception:
+            log.exception("job_fail_mark_failed", job_id=job.id)
+            db.rollback()
+    return True
+
+
+def _dispatch_job(db: Session, job: IngestionJob) -> None:
     if job.job_type == "ingest_channel":
         ingest_channel(db, job)
     elif job.job_type == "fetch_transcript":
@@ -219,11 +242,38 @@ def process_one(db: Session) -> bool:
             analyze_thumbnail(db, job, client=client)
         finally:
             client.close()
+    elif job.job_type == "run_discovery":
+        from app.discovery.pipeline import run_discovery_job
+
+        run_discovery_job(db, job)
+    elif job.job_type == "research_project":
+        from app.production.pipeline import run_research_job
+
+        run_research_job(db, job)
+    elif job.job_type == "generate_script":
+        from app.production.script import run_generate_script_job
+
+        run_generate_script_job(db, job)
+    elif job.job_type == "revise_script":
+        from app.production.script_revise import run_revise_script_job
+
+        run_revise_script_job(db, job)
+    elif job.job_type == "generate_voice":
+        from app.production.voice import run_generate_voice_job
+
+        run_generate_voice_job(db, job)
+    elif job.job_type == "revalidate_claims":
+        from app.production.freshness import run_revalidate_claims_job
+
+        run_revalidate_claims_job(db, job)
+    elif job.job_type == "claim_backfill":
+        from app.production.claim_backfill import run_claim_backfill_job
+
+        run_claim_backfill_job(db, job)
     else:
         job.status = "failed"
         job.error = f"Unknown job_type {job.job_type}"
         db.commit()
-    return True
 
 
 def worker_loop(worker_index: int = 0) -> None:

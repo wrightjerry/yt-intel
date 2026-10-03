@@ -5,13 +5,16 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: "#0c0d0b",
-        paper: "#e8e2d6",
-        mute: "#8a8478",
-        line: "#2a2c26",
-        amber: "#d4a017",
-        moss: "#7d9a6a",
-        rust: "#c45c3e",
+        ink: "rgb(var(--ink) / <alpha-value>)",
+        paper: "rgb(var(--paper) / <alpha-value>)",
+        mute: "rgb(var(--mute) / <alpha-value>)",
+        line: "rgb(var(--line) / <alpha-value>)",
+        amber: "rgb(var(--amber) / <alpha-value>)",
+        moss: "rgb(var(--moss) / <alpha-value>)",
+        rust: "rgb(var(--rust) / <alpha-value>)",
+        surface: "rgb(var(--surface) / <alpha-value>)",
+        menu: "rgb(var(--menu) / <alpha-value>)",
+        solid: "rgb(var(--solid) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["'IBM Plex Sans'", "ui-sans-serif", "system-ui"],

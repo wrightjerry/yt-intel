@@ -11,7 +11,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <header className="app-header sticky top-0 z-40 border-b border-line/80">
         <div className="mx-auto flex max-w-7xl min-w-0 items-center gap-4 px-5 py-3.5 sm:gap-6 sm:px-6">
           <a href="/" className="group flex shrink-0 items-center gap-2.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber shadow-[0_0_10px_rgba(212,160,23,0.7)] transition group-hover:scale-125" />
+            <span className="h-1.5 w-1.5 rounded-full bg-amber shadow-[0_0_10px_rgb(var(--amber)/0.7)] transition group-hover:scale-125" />
             <span className="font-mono text-sm tracking-[0.22em] text-amber">YT-INTEL</span>
           </a>
           <div className="min-w-0 flex-1">

@@ -686,3 +686,295 @@ class ThumbnailCohortsOut(BaseModel):
     model: str
     cohorts: dict[str, ThumbnailCohortColumn]
 
+
+# --- Phase 6A Market ---
+
+
+class MarketOverviewOut(BaseModel):
+    channels_total: int
+    channels_with_structure: int
+    channels_with_thumb_analysis: int
+    longform_videos: int
+    longform_with_perf: int
+    recent_90d: int
+    recent_breakouts: int
+    taxonomy_version: str
+    calculation_version: str
+
+
+class MarketVideoRow(BaseModel):
+    workspace_id: str
+    channel_id: str
+    channel_title: str
+    channel_cohort: str | None = None
+    video_id: str
+    youtube_video_id: str
+    title: str
+    published_at: datetime | None = None
+    duration_seconds: int | None = None
+    view_count: int | None = None
+    views_per_day: float | None = None
+    relative_performance: float | None = None
+    percentile_rank: float | None = None
+    performance_bucket: str | None = None
+    age_bucket: str | None = None
+    age_bucket_relative_performance: float | None = None
+    subscriber_ratio: float | None = None
+    content_archetype: str | None = None
+    title_formula: str | None = None
+    title_alignment: str | None = None
+    thumb_archetype: str | None = None
+    thumb_layout: str | None = None
+    thumb_emotion: str | None = None
+    title_thumb_relationship: str | None = None
+    face_present: bool | None = None
+    logo_present: bool | None = None
+    numbers_present: bool | None = None
+    text_density: str | None = None
+    overlap_score: float | None = None
+    has_transcript_good: bool = False
+    is_structured: bool = False
+    is_thumb_analyzed: bool = False
+    has_comment_collection: bool = False
+    taxonomy_version: str
+
+
+class MarketVideosOut(BaseModel):
+    items: list[MarketVideoRow]
+    total: int
+    taxonomy_version: str
+
+
+class MarketChannelCohortRow(BaseModel):
+    channel_id: str
+    title: str
+    cohort: str | None = None
+
+
+class MarketChannelCohortsOut(BaseModel):
+    items: list[MarketChannelCohortRow]
+    taxonomy_version: str
+
+
+class MarketCohortAssignment(BaseModel):
+    channel_id: str
+    cohort: str | None = None
+
+
+class MarketCohortPutBody(BaseModel):
+    assignments: list[MarketCohortAssignment]
+
+
+# --- Phase 6B Patterns ---
+
+
+class MarketPatternRobustness(BaseModel):
+    channel_count: int
+    n: int
+    channels_positive: int
+
+
+class MarketPatternRow(BaseModel):
+    label: str
+    n: int
+    channel_count: int
+    median_relative_performance: float | None = None
+    breakout_rate: float | None = None
+    underperformer_rate: float | None = None
+    channels_positive: int | None = None
+    generality: str | None = None
+    high_concentration: bool = False
+    robustness: MarketPatternRobustness | None = None
+    insufficient_sample: bool = False
+
+
+class MarketPatternBoardOut(BaseModel):
+    board: str
+    baseline: MarketPatternRow
+    patterns: list[MarketPatternRow]
+    taxonomy_version: str
+    population_n: int
+
+
+class MarketPatternEvidenceOut(BaseModel):
+    board: str
+    label: str
+    total: int
+    items: list[MarketVideoRow]
+    taxonomy_version: str
+
+
+# --- Phase 6C Demand + Map ---
+
+
+class MarketDemandClusterOut(BaseModel):
+    cluster_id: str
+    channel_id: str
+    channel_title: str
+    title: str
+    comment_count: int
+    video_count: int
+    like_sum: int
+    score: float
+
+
+class MarketDemandChannelOut(BaseModel):
+    channel_id: str
+    title: str
+
+
+class MarketDemandThemeOut(BaseModel):
+    theme_id: str
+    family: str
+    title: str
+    channel_count: int
+    comment_count_sum: int
+    video_count_sum: int
+    like_sum: int
+    score_max: float
+    cluster_ids: list[str]
+    channels: list[MarketDemandChannelOut]
+    generality: str
+    insufficient_sample: bool = False
+    clusters: list[MarketDemandClusterOut] = Field(default_factory=list)
+
+
+class MarketDemandBoardOut(BaseModel):
+    themes: list[MarketDemandThemeOut]
+    pushback: list[MarketDemandClusterOut]
+    taxonomy_version: str
+    channels_with_demand: int
+    theme_count: int
+
+
+class MarketMapRowOut(BaseModel):
+    row_id: str
+    kind: str
+    label: str
+    family: str | None = None
+    channel_count: int
+    n: int
+    demand: str
+    supply: str
+    supply_n_90d: int | None = None
+    performance: str
+    performance_median: float | None = None
+    performance_n: int | None = None
+    momentum: str
+    saturation: str
+    generality: str | None = None
+    ref_id: str | None = None
+
+
+class MarketMapOut(BaseModel):
+    rows: list[MarketMapRowOut]
+    taxonomy_version: str
+    note: str
+
+
+# --- Phase 7A Opportunities ---
+
+
+class OpportunityRowOut(BaseModel):
+    id: str
+    title: str
+    primary_source_kind: str
+    primary_source_ref: str
+    gap_kinds: list[str]
+    angle_text: str | None = None
+    demand_score: float | None = None
+    performance_score: float | None = None
+    supply_score: float | None = None
+    saturation_risk: float | None = None
+    momentum_score: float | None = None
+    audience_gap_score: float | None = None
+    emerging_signal_score: float | None = None
+    novelty_score: float | None = None
+    framework_fit: float | None = None
+    packaging_fit: float | None = None
+    evergreen_score: float | None = None
+    timeliness_score: float | None = None
+    opportunity_score: float | None = None
+    confidence_score: float | None = None
+    weight_profile: str
+    generality: str | None = None
+    channel_count: int
+    evidence_n: int
+    negatives: list[str]
+    differentiation_notes: list[str] = []
+    family_id: str | None = None
+    is_family_primary: bool = True
+    family_size: int = 1
+    watched: bool = False
+    taxonomy_version: str
+    scoring_version: str
+    calculated_at: datetime
+
+
+class OpportunityListOut(BaseModel):
+    items: list[OpportunityRowOut]
+    total: int
+    taxonomy_version: str
+    scoring_version: str
+    weight_profile: str
+    note: str
+
+
+class OpportunityEvidenceOut(BaseModel):
+    id: str
+    kind: str
+    ref_id: str | None = None
+    label: str | None = None
+    meta: dict | None = None
+
+
+class OpportunityHistoryOut(BaseModel):
+    id: str
+    calculated_at: datetime
+    scoring_version: str
+    weight_profile: str
+    scores: dict
+
+
+class OpportunityDetailOut(OpportunityRowOut):
+    components_json: dict
+    evidence: list[OpportunityEvidenceOut]
+    history: list[OpportunityHistoryOut] = []
+    family_members: list[OpportunityRowOut] = []
+
+
+class OpportunityRecomputeOut(BaseModel):
+    created: int
+    updated: int = 0
+    removed: int = 0
+    weight_profile: str
+    taxonomy_version: str
+    scoring_version: str
+    note: str
+
+
+class OpportunityWatchBody(BaseModel):
+    watched: bool
+
+
+class OpportunityWatchOut(BaseModel):
+    opportunity_id: str
+    watched: bool
+
+
+class OpportunityMapPointOut(BaseModel):
+    id: str
+    title: str
+    demand: float | None = None
+    supply: float | None = None
+    opportunity_score: float | None = None
+    confidence_score: float | None = None
+    gap_kinds: list[str]
+
+
+class OpportunityMapOut(BaseModel):
+    points: list[OpportunityMapPointOut]
+    taxonomy_version: str
+    scoring_version: str
+    note: str
+

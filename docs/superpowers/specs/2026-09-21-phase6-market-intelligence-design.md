@@ -1,7 +1,7 @@
 # Phase 6 — Cross-Channel Market Intelligence (hybrid design)
 
 Date: 2026-09-21  
-Status: **draft — awaiting user review**  
+Status: **complete** (hybrid 6A–6C shipped) — Phase 7 only when asked  
 Parent: Phases 1–5 complete (hybrid) · Approach: **6A market spine → 6B pattern boards → 6C demand + map**  
 Scope: Workspace-local market research across ingested competitors — **not** global YouTube, **not** opportunity ranking (Phase 7).
 

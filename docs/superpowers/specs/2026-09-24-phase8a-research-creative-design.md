@@ -1,9 +1,9 @@
 # Phase 8A — Research + Creative Intelligence
 
 Date: 2026-09-24  
-Status: **draft — awaiting user review**  
+Status: **approved** — implement 8A only; then separate 8B design  
 Parent: Phases 1–7 + Discovery V1 complete  
-LLM for Phase 8: **OpenAI** (Claude remains for existing Phases 3–5 only)  
+LLM for Phase 8: **OpenAI `gpt-4.1`** (Claude remains for existing Phases 3–5 only)  
 Scope: First production slice only. **No** script, voice, Remotion, FFmpeg, ElevenLabs, or YouTube upload in 8A.
 
 ## Goal
@@ -65,15 +65,46 @@ Frontend already has Production mode in `Nav` and `frontend/src/app/(app)/produc
 
 ---
 
+## Alignment with Phases 1–7 (required inputs)
+
+Phase 8A does **not** replace Intelligence. It **consumes** it.
+
+When a project is created from an `OpportunityCandidate`, research MUST load and use workspace evidence already produced by Phases 1–7 (+ Discovery):
+
+| Phase | What 8A reuses |
+|---|---|
+| **1** | Tracked competitor channels/videos, titles, performance metrics |
+| **2** | Transcripts / segments for competitor coverage + originality baseline |
+| **3** | Comment demand themes, audience asks, missing-info / pushback |
+| **4** | Framework / structure patterns (hooks, archetypes, chapter shapes as *strategy*, not to copy) |
+| **5** | Thumbnail/packaging patterns as competitive packaging context |
+| **6** | Market demand/supply/performance/map bands for the opportunity |
+| **7** | Opportunity title, angle, gap_kinds, scores, evidence cards, differentiation notes |
+| **Discovery** | External YouTube / DataForSEO sources already linked to the opportunity when present |
+
+**Flow of truth:**
+
+```text
+Phases 1–7 + Discovery  =  what the market/audience already show
+        +
+Fresh project research  =  facts needed to tell THIS story
+        ↓
+Sources + Claims + Brief + Story Architecture
+```
+
+Competitor analysis in 8A is primarily synthesized from **this workspace’s** transcripts, themes, and patterns — not a second Discovery crawl. External web/news (DataForSEO) is only to fill factual gaps for the selected opportunity.
+
+---
+
 ## Locked product decisions
 
 | Decision | Choice |
 |---|---|
 | Entry point | From Opportunities detail (or Production list): **Create Video Project** |
 | One opportunity → many projects? | Allowed (re-runs / alternate angles), but UI defaults to one active draft per opportunity |
-| Research universe | **Only** the selected opportunity’s topic/angle/entities — no Discovery expansion |
-| LLM | OpenAI (`OPENAI_API_KEY`, model from settings, default `gpt-4.1-mini` or stronger configurable) |
-| Web research | Prefer DataForSEO SERP/News when credentials exist; degrade gracefully if missing (use opportunity evidence + competitor transcripts + LLM structuring of known material; flag thin research) |
+| Research universe | Selected opportunity topic/angle/entities, grounded in Phase 1–7 evidence first |
+| LLM | OpenAI — **`gpt-4.1`** via `OPENAI_PRODUCTION_MODEL` (fallback `OPENAI_MODEL`) |
+| Web research | Prefer DataForSEO SERP/News when credentials exist; if missing, still run using Phase 1–7 + opportunity evidence and flag thin external research |
 | Claim statuses | `verified` \| `supported_inference` \| `disputed` \| `unsupported` \| `outdated` |
 | Script gate | Claim must be `verified` or `supported_inference` and `script_usable=true` |
 | Competitor analysis | Deterministic + LLM synthesis from **existing** workspace transcripts/themes/patterns — not scraping new competitor scripts |
@@ -171,11 +202,11 @@ Validates workspace ownership of opportunity. Creates project in `draft` / `rese
 
 Worker steps (idempotent where practical):
 
-1. Load opportunity + evidence + related market/demand/discovery context  
-2. Collect **internal** sources (opportunity evidence, linked discovery URLs, top related transcript excerpts)  
-3. If DataForSEO (or configured search) available: fetch a **small** set of external results for the opportunity topic/entities  
-4. Normalize into `production_sources` (dedupe by URL/hash)  
-5. OpenAI: extract candidate claims **only from provided source text** (prompt versioned)  
+1. Load opportunity + evidence + related Phase 1–7 context (demand themes, patterns, transcripts excerpts, discovery evidence when linked)  
+2. Collect **internal** sources first (opportunity evidence, discovery URLs, competitor title/transcript snippets relevant to the angle)  
+3. If DataForSEO (or configured search) available: fetch a **small** set of external results for remaining factual gaps  
+4. Normalize into `production_sources` (dedupe by URL/hash); tag `source_type=internal` vs external  
+5. OpenAI (`gpt-4.1`): extract candidate claims **only from provided source text** (prompt versioned)  
 6. Persist claims with evidence links; mark `script_usable` only for verified / supported_inference with ≥1 supporting source  
 7. OpenAI + deterministic helpers: competitor coverage / gaps from Phase 1–7 artifacts  
 8. OpenAI: creative brief + story architecture JSON (schemas closed/versioned)  
@@ -198,6 +229,7 @@ New module: `backend/app/production/openai_client.py` (or `services/openai/`) mi
 
 - `complete_json(system, user, model) → (text, usage)`
 - Require `OPENAI_API_KEY`; clear error if missing
+- Default model: **`gpt-4.1`** from `settings.openai_production_model` (fallback `openai_model`)
 - Store model + prompt_version on project/run
 - Cost estimate optional via ProviderRun-like row
 
@@ -211,6 +243,7 @@ production_creative_brief_v1
 production_story_architecture_v1
 ```
 
+Claude continues to power existing comment classify / framework / thumbnail flows. Phase 8 does not call Claude.
 ---
 
 ## Jobs
@@ -259,6 +292,7 @@ Opportunities detail: button **Create Video Project** when opportunity exists.
 | Required | Notes |
 |---|---|
 | `OPENAI_API_KEY` | Phase 8 LLM |
+| `OPENAI_MODEL` / `OPENAI_PRODUCTION_MODEL` | **`gpt-4.1`** (production research quality) |
 | Existing DB / auth / YouTube / Voyage | Already in system |
 
 | Optional | Notes |
@@ -272,13 +306,14 @@ Opportunities detail: button **Create Video Project** when opportunity exists.
 ## Acceptance tests (8A)
 
 1. Create project from opportunity in workspace A; workspace B cannot see it.  
-2. Research job completes with ≥1 sources when external search available OR completes with internal-only sources + thin-research flag when not.  
-3. Claims without supporting sources cannot be `script_usable=true`.  
-4. Creative brief + story architecture JSON present after success.  
-5. Approve for Script blocked until research completed.  
-6. Approve for Script sets `approved_for_script`.  
-7. Existing Phase 1–7 + Discovery tests still pass.  
-8. Missing `OPENAI_API_KEY` → clear 400 on research enqueue, app still starts.
+2. Research job loads Phase 1–7 context for the opportunity (evidence / related themes or transcripts when present).  
+3. Research completes with ≥1 sources when external search available OR completes with internal-only sources + thin-research flag when not.  
+4. Claims without supporting sources cannot be `script_usable=true`.  
+5. Creative brief + story architecture JSON present after success.  
+6. Approve for Script blocked until research completed.  
+7. Approve for Script sets `approved_for_script`.  
+8. Existing Phase 1–7 + Discovery tests still pass.  
+9. Missing `OPENAI_API_KEY` → clear 400 on research enqueue, app still starts.
 
 ---
 
@@ -286,7 +321,7 @@ Opportunities detail: button **Create Video Project** when opportunity exists.
 
 | Stage | What generates what |
 |---|---|
-| 8B | OpenAI → full script + titles + thumb concepts from approved claims |
+| 8B | OpenAI (`gpt-4.1`) → full script + titles + thumb concepts from approved claims |
 | 8C | ElevenLabs (or chosen TTS) → audio + timestamps; Remotion/images → visuals |
 | 8D | Remotion + FFmpeg → synced timeline, captions, QC, final MP4 |
 | 8E | YouTube OAuth → private upload |
@@ -296,8 +331,8 @@ Opportunities detail: button **Create Video Project** when opportunity exists.
 ## Implementation order
 
 1. Models + Alembic migration  
-2. OpenAI client + config  
-3. Research pipeline + job + API  
+2. OpenAI client + config (`gpt-4.1`)  
+3. Research pipeline + job + API (Phase 1–7 context pack first)  
 4. Production UI list/detail + Opportunities CTA  
 5. Tests + short docs update  
 
@@ -309,6 +344,6 @@ Stop when 8A acceptance passes. Then write a separate 8B design.
 
 | Question | Default |
 |---|---|
-| OpenAI model for 8A | `gpt-4.1-mini` with optional `OPENAI_PRODUCTION_MODEL` override |
-| External search | DataForSEO when configured; else internal-only + warning |
+| OpenAI model for 8A | **`gpt-4.1`** (`OPENAI_PRODUCTION_MODEL`) |
+| External search | DataForSEO when configured; else Phase 1–7 internal-only + warning |
 | TTS later | Decide at 8C (ElevenLabs recommended) |

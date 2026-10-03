@@ -8,8 +8,24 @@ from app.models.content import (
     ContentStructureSummary,
 )
 from app.models.demand import CommentCluster, CommentClusterMember, CommentEmbedding
+from app.models.discovery import DiscoveryCandidate
 from app.models.job import ApiRawResponse, ApiUsage, IngestionJob
+from app.models.market import ChannelMarketCohort
 from app.models.metrics import ChannelBaseline, VideoPerformanceMetric
+from app.models.opportunity import (
+    OpportunityCandidate,
+    OpportunityEvidence,
+    OpportunityScoreHistory,
+    OpportunityWatchlist,
+)
+from app.models.production import (
+    ProductionAudioAsset,
+    ProductionClaim,
+    ProductionProject,
+    ProductionScriptRevision,
+    ProductionSource,
+    ProductionVoiceRun,
+)
 from app.models.transcript import ProviderRun, Transcript, TranscriptSegment
 from app.models.thumbnail import ThumbnailAnalysis, ThumbnailAsset
 from app.models.video import Video, VideoSnapshot
@@ -21,6 +37,7 @@ __all__ = [
     "Base",
     "Channel",
     "ChannelBaseline",
+    "ChannelMarketCohort",
     "ChannelSnapshot",
     "Comment",
     "CommentClassification",
@@ -28,12 +45,23 @@ __all__ = [
     "CommentCluster",
     "CommentClusterMember",
     "CommentEmbedding",
+    "DiscoveryCandidate",
     "ContentAnalysisChunk",
     "ContentAnalysisRun",
     "ContentStructureSection",
     "ContentStructureSummary",
     "IngestionJob",
     "LEGACY_WORKSPACE_ID",
+    "OpportunityCandidate",
+    "OpportunityEvidence",
+    "OpportunityScoreHistory",
+    "OpportunityWatchlist",
+    "ProductionAudioAsset",
+    "ProductionClaim",
+    "ProductionProject",
+    "ProductionScriptRevision",
+    "ProductionSource",
+    "ProductionVoiceRun",
     "ProviderRun",
     "ThumbnailAnalysis",
     "ThumbnailAsset",
