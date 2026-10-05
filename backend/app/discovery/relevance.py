@@ -1,11 +1,9 @@
-"""Relevance scoring for discovery items (deterministic lexicon)."""
+"""Relevance scoring for discovery items — seed-query overlap only (niche-agnostic)."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
-
-from app.discovery.constants import IRRELEVANT_TOKENS, RELEVANT_TOKENS
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -16,29 +14,45 @@ def tokenize(text: str | None) -> set[str]:
     return set(_TOKEN_RE.findall(text.lower()))
 
 
-def relevance_score(title: str | None, summary: str | None = None) -> float:
-    """0–100 fit for business/money/economics content universe."""
-    tokens = tokenize(title) | tokenize(summary)
-    if not tokens:
+def relevance_score(
+    title: str | None,
+    summary: str | None = None,
+    *,
+    query: str | None = None,
+) -> float:
+    """0–100 fit vs the Market seed that found this item.
+
+    No hardcoded niche lexicon. Items without a seed query score 0 (reject).
+    """
+    q = (query or "").strip()
+    if not q:
         return 0.0
-    bad = len(tokens & IRRELEVANT_TOKENS)
-    good = len(tokens & RELEVANT_TOKENS)
-    if bad >= 2 and good == 0:
-        return 10.0
-    if bad >= 1 and good == 0:
-        return 20.0
-    base = 25.0
-    base += min(55.0, good * 12.0)
-    base -= min(30.0, bad * 15.0)
-    # Prefer titles that look like explanatory business stories
-    title_l = (title or "").lower()
-    if any(w in title_l for w in ("why", "how", "explained", "economics", "business model")):
-        base += 8.0
+    return _seed_overlap_score(title, summary, query=q)
+
+
+def _seed_overlap_score(title: str | None, summary: str | None, *, query: str) -> float:
+    q_toks = tokenize(query)
+    doc = tokenize(title) | tokenize(summary)
+    if not q_toks:
+        return 50.0 if title else 0.0
+    if not doc:
+        return 0.0
+    overlap = len(q_toks & doc)
+    if overlap == 0:
+        # Soft floor for search hits that don't echo seed tokens in title/snippet
+        return 40.0 if title else 0.0
+    base = 45.0 + min(50.0, overlap * 15.0)
     return max(0.0, min(100.0, base))
 
 
-def is_relevant(title: str | None, summary: str | None = None, *, threshold: float = 45.0) -> bool:
-    return relevance_score(title, summary) >= threshold
+def is_relevant(
+    title: str | None,
+    summary: str | None = None,
+    *,
+    threshold: float = 45.0,
+    query: str | None = None,
+) -> bool:
+    return relevance_score(title, summary, query=query) >= threshold
 
 
 def classify_content_type(*, published_at_days: float | None, has_rising_trend: bool | None) -> str:
@@ -56,11 +70,14 @@ def classify_content_type(*, published_at_days: float | None, has_rising_trend: 
 def extract_topic(title: str | None) -> str:
     if not title:
         return "unknown"
-    # Keep first ~12 tokens as a rough topic label
     toks = _TOKEN_RE.findall(title.lower())[:12]
     return " ".join(toks) if toks else title[:80]
 
 
 def item_relevance(item: dict[str, Any], *, threshold: float = 45.0) -> tuple[bool, float]:
-    score = relevance_score(item.get("title"), item.get("summary") or item.get("snippet"))
+    score = relevance_score(
+        item.get("title"),
+        item.get("summary") or item.get("snippet"),
+        query=item.get("query"),
+    )
     return score >= threshold, score

@@ -183,6 +183,63 @@ def test_discovery_status_and_idempotent_upsert_path(db):
 
 
 @pytest.mark.integration
+def test_discovery_run_stores_include_dataforseo_flag(db):
+    from app.models import ApiRawResponse, ApiUsage
+
+    w = Workspace(id=str(uuid4()), name="Disc Toggle")
+    db.add(w)
+    db.commit()
+    try:
+        with _client(db, w.id) as client:
+            r = client.post("/api/discovery/run", json={})
+            assert r.status_code == 200
+            job = r.json()["job"]
+            assert job["job_type"] == "run_discovery"
+            progress = job.get("progress") or {}
+            assert progress.get("include_dataforseo") is False
+
+            # Cancel before worker races; keep progress assertion from enqueue payload
+            pending = db.query(IngestionJob).filter(IngestionJob.id == job["id"]).one()
+            pending.status = "cancelled"
+            db.commit()
+
+            r2 = client.post("/api/discovery/run", json={"include_dataforseo": True})
+            assert r2.status_code == 200
+            progress2 = r2.json()["job"].get("progress") or {}
+            assert progress2.get("include_dataforseo") is True
+            assert "dataforseo" in r2.json()["note"].lower()
+
+            # Cancel second job too so worker does not keep it
+            j2 = db.query(IngestionJob).filter(IngestionJob.id == r2.json()["job"]["id"]).one()
+            j2.status = "cancelled"
+            db.commit()
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_workspace_context, None)
+        job_ids = [
+            jid
+            for (jid,) in db.query(IngestionJob.id)
+            .filter(IngestionJob.workspace_id == w.id)
+            .all()
+        ]
+        if job_ids:
+            db.query(ApiUsage).filter(ApiUsage.ingestion_job_id.in_(job_ids)).delete(
+                synchronize_session=False
+            )
+            db.query(ApiRawResponse).filter(ApiRawResponse.ingestion_job_id.in_(job_ids)).delete(
+                synchronize_session=False
+            )
+        db.query(DiscoveryCandidate).filter(DiscoveryCandidate.workspace_id == w.id).delete(
+            synchronize_session=False
+        )
+        db.query(IngestionJob).filter(IngestionJob.workspace_id == w.id).delete(
+            synchronize_session=False
+        )
+        db.delete(w)
+        db.commit()
+
+
+@pytest.mark.integration
 def test_discovery_filters_content_type(db):
     w = Workspace(id=str(uuid4()), name="Disc Filter")
     db.add(w)

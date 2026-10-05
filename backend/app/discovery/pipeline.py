@@ -15,6 +15,7 @@ from app.discovery.constants import (
     RELEVANCE_ACCEPT_THRESHOLD,
     SOURCE_DATAFORSEO,
     STATUS_ACTIVE,
+    STATUS_SUPERSEDED,
     YOUTUBE_RESULTS_PER_QUERY,
 )
 from app.discovery.dataforseo import (
@@ -37,7 +38,19 @@ from app.services.youtube.client import YouTubeAPIError, YouTubeClient
 log = get_logger("discovery.pipeline")
 
 
-def enqueue_discovery(db: Session, workspace_id: str) -> IngestionJob:
+def include_dataforseo_enabled(progress: dict[str, Any] | None) -> bool:
+    """Per-run opt-in for DataForSEO. Default off unless explicitly true."""
+    if not progress:
+        return False
+    return bool(progress.get("include_dataforseo"))
+
+
+def enqueue_discovery(
+    db: Session,
+    workspace_id: str,
+    *,
+    include_dataforseo: bool = False,
+) -> IngestionJob:
     assert_can_enqueue_job(db, workspace_id)
     # search.list is expensive (~100 units); block when workspace/project quota is exhausted
     assert_can_spend_youtube_quota(db, workspace_id)
@@ -49,7 +62,10 @@ def enqueue_discovery(db: Session, workspace_id: str) -> IngestionJob:
         channel_id=None,
         input_ref="discovery",
         provider="discovery",
-        progress={"stage": "queued"},
+        progress={
+            "stage": "queued",
+            "include_dataforseo": bool(include_dataforseo),
+        },
     )
     db.add(job)
     db.commit()
@@ -63,6 +79,8 @@ def run_discovery_job(db: Session, job: IngestionJob) -> None:
     job.started_at = job.started_at or now_utc()
     job.attempts = int(job.attempts or 0) + 1
     progress: dict[str, Any] = dict(job.progress or {})
+    include_dfs = include_dataforseo_enabled(progress)
+    progress["include_dataforseo"] = include_dfs
     progress["stage"] = "running"
     progress["worker_pid"] = progress.get("worker_pid")
     job.progress = progress
@@ -77,6 +95,12 @@ def run_discovery_job(db: Session, job: IngestionJob) -> None:
 
     seeds = build_seed_queries(db, workspace_id)
     progress["seeds"] = seeds
+    if not seeds:
+        progress["seed_warning"] = (
+            "No usable Market demand themes for seeds. "
+            "Ingest competitors, fetch/classify/cluster comments, then re-run Discovery."
+        )
+        errors.append("seeds: no usable Market demand themes")
     job.progress = progress
     db.commit()
 
@@ -115,8 +139,10 @@ def run_discovery_job(db: Session, job: IngestionJob) -> None:
     job.progress = {**progress, "stage": "dataforseo"}
     db.commit()
 
-    # --- DataForSEO ---
-    if not dataforseo_configured(settings):
+    # --- DataForSEO (opt-in per run) ---
+    if not include_dfs:
+        progress["dataforseo"] = "skipped"
+    elif not dataforseo_configured(settings):
         progress["dataforseo"] = "unavailable"
     else:
         dfs = DataForSEOClient(settings=settings)
@@ -205,22 +231,30 @@ def run_discovery_job(db: Session, job: IngestionJob) -> None:
     progress["candidates_upserted"] = upserted
     progress["candidates_built"] = len(clustered)
     progress["errors"] = errors
-    progress["stage"] = "done"
-    job.progress = progress
     job.item_count = upserted
     job.skipped_count = max(0, len(raw_items) - len(clustered))
     if errors and upserted == 0 and not clustered:
+        # Failed run — keep previous candidate list intact
+        progress["candidates_superseded"] = 0
+        progress["stage"] = "done"
+        job.progress = progress
         job.status = "failed"
         job.error = "; ".join(errors)[:2000]
-    elif errors:
-        # Provider hiccups with successful candidates → completed, note in progress only
-        job.status = "completed"
-        job.error = None
-        progress["provider_warnings"] = errors
-        job.progress = progress
     else:
-        job.status = "completed"
-        job.error = None
+        # Replace-on-run: hide previous active candidates not in this result set
+        keep_keys = {c["canonical_key"] for c in clustered if c.get("canonical_key")}
+        superseded = supersede_stale_discovery_candidates(db, workspace_id, keep_keys)
+        progress["candidates_superseded"] = superseded
+        progress["stage"] = "done"
+        job.progress = progress
+        if errors:
+            job.status = "completed"
+            job.error = None
+            progress["provider_warnings"] = errors
+            job.progress = progress
+        else:
+            job.status = "completed"
+            job.error = None
     job.finished_at = now_utc()
     db.commit()
 
@@ -275,6 +309,30 @@ def upsert_discovery_candidates(
         n += 1
     db.flush()
     return n
+
+
+def supersede_stale_discovery_candidates(
+    db: Session,
+    workspace_id: str,
+    keep_keys: set[str],
+) -> int:
+    """Mark previously active candidates not in this run as superseded (replace-on-run).
+
+    Rejected candidates are left alone. Superseded rows can become active again if
+    rediscovered on a later run (upsert reactivates non-rejected rows).
+    """
+    q = db.query(DiscoveryCandidate).filter(
+        DiscoveryCandidate.workspace_id == workspace_id,
+        DiscoveryCandidate.status == STATUS_ACTIVE,
+    )
+    if keep_keys:
+        q = q.filter(~DiscoveryCandidate.canonical_key.in_(keep_keys))
+    rows = q.all()
+    for row in rows:
+        row.status = STATUS_SUPERSEDED
+    if rows:
+        db.flush()
+    return len(rows)
 
 
 def list_discovery_candidates(

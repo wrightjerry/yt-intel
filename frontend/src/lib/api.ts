@@ -1385,8 +1385,11 @@ export const api = {
     request<{ workspace_id: string; providers: Record<string, unknown>; note: string }>(
       "/api/discovery/status"
     ),
-  discoveryRun: () =>
-    request<DiscoveryRunOut>("/api/discovery/run", { method: "POST" }),
+  discoveryRun: (opts?: { include_dataforseo?: boolean }) =>
+    request<DiscoveryRunOut>("/api/discovery/run", {
+      method: "POST",
+      body: JSON.stringify({ include_dataforseo: Boolean(opts?.include_dataforseo) }),
+    }),
   discoveryCandidates: (params: Record<string, string | number | undefined> = {}) => {
     const q = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {

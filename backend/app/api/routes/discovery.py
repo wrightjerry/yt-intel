@@ -64,6 +64,10 @@ class DiscoveryRunOut(BaseModel):
     note: str
 
 
+class DiscoveryRunIn(BaseModel):
+    include_dataforseo: bool = False
+
+
 def _phase7_status(dc: DiscoveryCandidate) -> str:
     if dc.status == STATUS_REJECTED:
         return "rejected"
@@ -122,6 +126,7 @@ def discovery_status(
 
 @router.post("/discovery/run", response_model=DiscoveryRunOut)
 def run_discovery(
+    body: DiscoveryRunIn = DiscoveryRunIn(),
     db: Session = Depends(get_db),
     ctx: WorkspaceContext = Depends(get_workspace_context),
 ):
@@ -142,14 +147,24 @@ def run_discovery(
             providers=provider_status(),
             note="Discovery already in progress.",
         )
-    job = enqueue_discovery(db, ctx.workspace_id)
+    include_dfs = bool(body.include_dataforseo)
+    job = enqueue_discovery(db, ctx.workspace_id, include_dataforseo=include_dfs)
+    if include_dfs:
+        note = (
+            "Discovery job queued. Uses YouTube search.list plus DataForSEO when configured. "
+            "This run replaces the previous candidate list. "
+            "Recompute Opportunities afterward to fold candidates into Phase 7."
+        )
+    else:
+        note = (
+            "Discovery job queued (YouTube only — DataForSEO off for this run). "
+            "This run replaces the previous candidate list. "
+            "Recompute Opportunities afterward to fold candidates into Phase 7."
+        )
     return DiscoveryRunOut(
         job=JobOut.model_validate(job),
         providers=provider_status(),
-        note=(
-            "Discovery job queued. Uses YouTube search.list plus DataForSEO when configured. "
-            "Recompute Opportunities afterward to fold candidates into Phase 7."
-        ),
+        note=note,
     )
 
 
@@ -184,6 +199,7 @@ def get_discovery_candidates(
         providers=provider_status(),
         note=(
             "Discovery candidates are story inputs for Phase 7. "
+            "Each Run Discovery replaces the previous list with that run’s results. "
             "Run Opportunities → Recompute to score them. Not a publish order."
         ),
     )

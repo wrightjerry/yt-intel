@@ -44,11 +44,20 @@ def test_packaging_fit_from_boards():
     assert 0 < fit <= 100
 
 
-def test_evergreen_penalizes_newsy():
-    calm = evergreen_score(title="how compound interest works", momentum=40.0)
-    hot = evergreen_score(title="breaking fed decision today", momentum=85.0)
+def test_evergreen_from_momentum_not_title_tokens():
+    calm = evergreen_score(momentum=40.0)
+    hot = evergreen_score(momentum=85.0)
     assert calm is not None and hot is not None
     assert calm > hot
+    # Niche/newsy title tokens must not affect score
+    assert evergreen_score(title="breaking fed decision today", momentum=40.0) == calm
+    assert evergreen_score(title="how compound interest works", momentum=85.0) == hot
+
+
+def test_evergreen_from_content_type():
+    assert evergreen_score(content_type="evergreen") >= 75
+    assert evergreen_score(content_type="timely") <= 35
+    assert 45 <= (evergreen_score(content_type="hybrid") or 0) <= 65
 
 
 def test_timeliness_from_momentum():

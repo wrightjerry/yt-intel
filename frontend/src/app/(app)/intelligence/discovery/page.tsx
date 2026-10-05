@@ -38,6 +38,7 @@ export default function DiscoveryPage() {
   const [starting, setStarting] = useState(false);
   const [watching, setWatching] = useState(false);
   const [contentType, setContentType] = useState("all");
+  const [includeDataforseo, setIncludeDataforseo] = useState(false);
   const watchedJobId = useRef<string | null>(null);
 
   const load = useCallback(
@@ -121,7 +122,7 @@ export default function DiscoveryPage() {
     setError(null);
     setStarting(true);
     try {
-      const res = await api.discoveryRun();
+      const res = await api.discoveryRun({ include_dataforseo: includeDataforseo });
       watchedJobId.current = res.job.id;
       setJobs((prev) => [res.job, ...prev.filter((j) => j.id !== res.job.id)]);
       setWatching(true);
@@ -154,7 +155,7 @@ export default function DiscoveryPage() {
     <div className="space-y-6">
       <PageHero
         title="Discovery"
-        description="External YouTube search + DataForSEO news/trends — story inputs for Phase 7, not a publish queue."
+        description="External YouTube search + optional DataForSEO news/trends — story inputs for Phase 7, not a publish queue."
       />
 
       <div className="flex flex-wrap items-end gap-3">
@@ -166,6 +167,27 @@ export default function DiscoveryPage() {
         >
           {busy ? "Running…" : "Run Discovery"}
         </button>
+        <label
+          className={`flex cursor-pointer items-center gap-2 border px-3 py-1.5 font-mono text-[11px] tracking-[0.08em] transition ${
+            includeDataforseo && dfsOk
+              ? "border-amber/60 bg-amber/10 text-amber"
+              : "border-line text-mute hover:text-paper"
+          } ${!dfsOk || busy ? "cursor-not-allowed opacity-50" : ""}`}
+          title={
+            dfsOk
+              ? "When on, this run includes DataForSEO news/trends"
+              : "DataForSEO credentials not configured"
+          }
+        >
+          <input
+            type="checkbox"
+            className="accent-amber"
+            checked={includeDataforseo}
+            disabled={!dfsOk || busy}
+            onChange={(e) => setIncludeDataforseo(e.target.checked)}
+          />
+          DataForSEO {includeDataforseo ? "on" : "off"}
+        </label>
         <label className="flex flex-col gap-1 font-mono text-[10px] tracking-[0.08em] text-mute">
           Type
           <select
@@ -181,7 +203,8 @@ export default function DiscoveryPage() {
         </label>
         <span className="font-mono text-[11px] text-mute">{fmtInt(total)} candidates</span>
         <span className="font-mono text-[11px] text-mute">
-          YouTube {ytOk ? "ready" : "missing key"} · DataForSEO {dfsOk ? "ready" : "unavailable"}
+          YouTube {ytOk ? "ready" : "missing key"} · DataForSEO{" "}
+          {dfsOk ? (includeDataforseo ? "ready (on)" : "ready (off for this run)") : "unavailable"}
         </span>
       </div>
 
@@ -337,7 +360,8 @@ export default function DiscoveryPage() {
                   Reject
                 </button>
                 <p className="text-xs text-mute">
-                  After discovery, open Opportunities and click Recompute to score these in Phase 7.
+                  Each Run Discovery replaces this list with that run’s results. Then open
+                  Opportunities → Recompute to score them in Phase 7.
                 </p>
               </>
             )}

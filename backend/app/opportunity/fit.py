@@ -7,22 +7,6 @@ from typing import Any
 from app.market.demand_themes import _tokenize, title_jaccard
 from app.opportunity.scoring import clamp100, performance_score_from_metrics
 
-NEWSY_TOKENS = {
-    "breaking",
-    "today",
-    "tonight",
-    "live",
-    "now",
-    "this",
-    "week",
-    "fed",
-    "cpi",
-    "earnings",
-    "2024",
-    "2025",
-    "2026",
-}
-
 
 def novelty_vs_titles(candidate_title: str | None, recent_titles: list[str]) -> float | None:
     """High when candidate title shares little token overlap with recent videos."""
@@ -121,18 +105,37 @@ def packaging_fit_from_boards(
 
 def evergreen_score(
     *,
-    title: str | None,
-    momentum: float | None,
+    title: str | None = None,
+    momentum: float | None = None,
+    content_type: str | None = None,
     older_matched_n: int | None = None,
 ) -> float | None:
-    """Thin heuristic: penalize newsy tokens; reward non-urgent + older coverage."""
-    if not title:
+    """Evergreen-ness from structure only — no niche title lexicon.
+
+    Prefer explicit content_type (discovery). Otherwise derive from momentum
+    (high momentum → less evergreen). `title` is accepted for call-site
+    compatibility but ignored.
+    """
+    _ = title  # intentionally unused (niche-agnostic)
+
+    ct = (content_type or "").strip().lower()
+    if ct == "evergreen":
+        base = 80.0
+    elif ct == "timely":
+        base = 25.0
+    elif ct == "hybrid":
+        base = 55.0
+    elif momentum is not None:
+        # Low/steady momentum → more evergreen; hot momentum → less
+        if momentum >= 70:
+            base = 40.0
+        elif momentum >= 50:
+            base = 55.0
+        else:
+            base = 70.0
+    else:
         return None
-    tokens = _tokenize(title)
-    newsy = len(tokens & NEWSY_TOKENS)
-    base = 70.0 - newsy * 12.0
-    if momentum is not None and momentum >= 70:
-        base -= 10.0  # hot momentum → less evergreen
+
     if older_matched_n is not None and older_matched_n >= 5:
         base += 10.0
     return clamp100(base)

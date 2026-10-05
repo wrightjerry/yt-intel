@@ -32,7 +32,10 @@ def normalize_url(url: str | None) -> str | None:
         if not p.scheme or not p.netloc:
             return url.strip().lower()
         path = p.path.rstrip("/") or ""
-        return urlunparse((p.scheme.lower(), p.netloc.lower(), path, "", "", ""))
+        # Keep query string — YouTube identity lives in ?v=VIDEO_ID; dropping it
+        # collapses every watch URL to https://www.youtube.com/watch.
+        query = p.query or ""
+        return urlunparse((p.scheme.lower(), p.netloc.lower(), path, "", query, ""))
     except Exception:
         return url.strip().lower()
 
