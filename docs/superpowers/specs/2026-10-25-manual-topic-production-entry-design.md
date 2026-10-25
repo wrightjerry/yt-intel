@@ -210,8 +210,8 @@ Request:
 
 ```json
 {
-  "title": "string (required, trimmed, min length e.g. 8)",
-  "angle": "string | null (optional)"
+  "title": "string (required, trimmed, minimum 8 characters)",
+  "angle": "string | null (optional, trimmed; empty string stored as null)"
 }
 ```
 
@@ -219,9 +219,9 @@ Response: same project out shape as create-from-opportunity (`ProductionProjectO
 
 Errors:
 
-- 400 validation (empty/short title)
-- 503 / 400 if OpenAI required later for research only — create itself should not require OpenAI
-- Existing job-cap checks apply on **research** enqueue, not necessarily on create
+- 400 validation (missing/short title)
+- Create itself must **not** require OpenAI or DataForSEO
+- Existing job-cap checks apply on **research** enqueue, not on create
 
 ### Unchanged
 
