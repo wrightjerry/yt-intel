@@ -1,7 +1,7 @@
 # Manual Topic → Production Entry
 
 Date: 2026-10-25  
-Status: **draft — awaiting user review**  
+Status: **approved — implemented on `feat/manual-topic-production-entry`**  
 Parent: Phase 8A–8C production pipeline  
 Related: [Phase 8A research + creative](2026-09-24-phase8a-research-creative-design.md)
 
