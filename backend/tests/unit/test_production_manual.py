@@ -7,9 +7,11 @@ import pytest
 
 from app.models import OpportunityCandidate, ProductionProject, Workspace
 from app.production.constants import SOURCE_KIND_MANUAL
+from app.production.context import pack_manual_context
 from app.production.manual import (
     create_project_from_topic,
     fallback_manual_search_queries,
+    is_manual_project,
 )
 
 
@@ -101,5 +103,25 @@ def test_create_project_from_topic_blank_angle_becomes_null(db):
         assert opp is not None
         assert opp.angle_text is None
         assert (project.metadata_json or {}).get("manual_angle") == ""
+    finally:
+        _cleanup(db, wid)
+
+
+def test_is_manual_project_and_pack_skips_workspace_competitors(db):
+    wid = str(uuid4())
+    db.add(Workspace(id=wid, name="Manual pack"))
+    db.commit()
+    try:
+        project = create_project_from_topic(
+            db, wid, title="Enough characters for pack test", angle="angle notes"
+        )
+        opp = db.get(OpportunityCandidate, project.opportunity_candidate_id)
+        assert is_manual_project(project, opp) is True
+        ctx = pack_manual_context(db, wid, project, opp)
+        assert ctx["entry"] == "manual"
+        assert ctx["recent_competitor_titles"] == []
+        assert ctx["channel_count"] == 0
+        assert ctx["opportunity"]["title"] == "Enough characters for pack test"
+        assert ctx["evidence"] == []
     finally:
         _cleanup(db, wid)

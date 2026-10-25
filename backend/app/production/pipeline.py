@@ -24,10 +24,15 @@ from app.models import (
 from app.production.claims import normalize_claim
 from app.production.constants import (
     EXCERPT_MAX_CHARS,
+    MANUAL_MAX_NEWS_TOTAL,
+    MANUAL_MAX_ORGANIC_TOTAL,
+    MANUAL_MAX_QUERIES,
+    MANUAL_YOUTUBE_QUERIES,
     MAX_EXTERNAL_NEWS,
     PROMPT_CLAIMS,
     PROMPT_COMPETITOR_GAP,
     PROMPT_CREATIVE_BRIEF,
+    PROMPT_MANUAL_QUERY_PLAN,
     PROMPT_STORY_ARCHITECTURE,
     PROJECT_STATUS_APPROVED_SCRIPT,
     PROJECT_STATUS_DRAFT,
@@ -38,7 +43,11 @@ from app.production.constants import (
     RESEARCH_PENDING,
     RESEARCH_RUNNING,
 )
-from app.production.context import pack_opportunity_context
+from app.production.context import pack_manual_context, pack_opportunity_context
+from app.production.manual import (
+    derive_manual_search_queries,
+    is_manual_project,
+)
 from app.production.openai_client import OpenAIClient, parse_json_object
 
 log = get_logger("production.pipeline")
@@ -263,7 +272,22 @@ def run_research_job(db: Session, job: IngestionJob) -> None:
     client = OpenAIClient(settings=settings)
     model = settings.production_llm_model
     try:
-        ctx = pack_opportunity_context(db, job.workspace_id, project.opportunity_candidate_id)
+        opp = (
+            db.query(OpportunityCandidate)
+            .filter(
+                OpportunityCandidate.id == project.opportunity_candidate_id,
+                OpportunityCandidate.workspace_id == job.workspace_id,
+            )
+            .first()
+        )
+        manual = is_manual_project(project, opp)
+        if manual:
+            if not opp:
+                raise ValueError("Manual opportunity not found in workspace")
+            ctx = pack_manual_context(db, job.workspace_id, project, opp)
+            progress["entry"] = "manual"
+        else:
+            ctx = pack_opportunity_context(db, job.workspace_id, project.opportunity_candidate_id)
         _set_research_progress(job, progress, stage="sources")
         db.commit()
 
@@ -278,18 +302,31 @@ def run_research_job(db: Session, job: IngestionJob) -> None:
         db.flush()
 
         seen_hashes: set[str] = set()
-        sources = _build_internal_sources(db, project, ctx, seen_hashes)
         thin_external = False
-        if dataforseo_configured(settings):
-            try:
-                sources.extend(_fetch_external_sources(db, project, ctx, seen_hashes))
-            except Exception as exc:
-                log.warning("external_research_failed", error=str(exc))
-                thin_external = True
-                progress["external_warning"] = str(exc)[:300]
+        if manual:
+            sources, thin_external, gather_warnings = _gather_manual_sources(
+                db,
+                project,
+                ctx,
+                seen_hashes,
+                client=client,
+                model=model,
+                settings=settings,
+            )
+            if gather_warnings:
+                progress["external_warning"] = "; ".join(gather_warnings)[:500]
         else:
-            thin_external = True
-            progress["external_warning"] = "DataForSEO unavailable — internal sources only"
+            sources = _build_internal_sources(db, project, ctx, seen_hashes)
+            if dataforseo_configured(settings):
+                try:
+                    sources.extend(_fetch_external_sources(db, project, ctx, seen_hashes))
+                except Exception as exc:
+                    log.warning("external_research_failed", error=str(exc))
+                    thin_external = True
+                    progress["external_warning"] = str(exc)[:300]
+            else:
+                thin_external = True
+                progress["external_warning"] = "DataForSEO unavailable — internal sources only"
 
         source_ids = {s.id for s in sources}
         _set_research_progress(
@@ -358,13 +395,16 @@ def run_research_job(db: Session, job: IngestionJob) -> None:
             if isinstance(brief, dict)
             else project.title_snapshot
         )
-        project.prompt_versions_json = {
+        prompt_versions = {
             "claims": PROMPT_CLAIMS,
             "competitor_gap": PROMPT_COMPETITOR_GAP,
             "creative_brief": PROMPT_CREATIVE_BRIEF,
             "story_architecture": PROMPT_STORY_ARCHITECTURE,
             "model": model,
         }
+        if manual:
+            prompt_versions["manual_query_plan"] = PROMPT_MANUAL_QUERY_PLAN
+        project.prompt_versions_json = prompt_versions
         project.metadata_json = {
             **(project.metadata_json or {}),
             "source_count": len(sources),
@@ -372,6 +412,8 @@ def run_research_job(db: Session, job: IngestionJob) -> None:
             "script_usable_claims": sum(1 for c in claim_rows if c.script_usable),
             "thin_external_research": thin_external,
             "freshness_gate_passed": bool((freshness_report or {}).get("gate_passed")),
+            "search_queries": list(ctx.get("search_queries") or []),
+            "topic_competitor_count": len(ctx.get("topic_competitor_titles") or []),
         }
         project.research_status = RESEARCH_COMPLETED
         project.status = PROJECT_STATUS_RESEARCH_READY
@@ -548,6 +590,205 @@ def _fetch_external_sources(
     return out
 
 
+def _gather_manual_sources(
+    db: Session,
+    project: ProductionProject,
+    ctx: dict[str, Any],
+    seen_hashes: set[str],
+    *,
+    client: OpenAIClient,
+    model: str,
+    settings: Any,
+) -> tuple[list[ProductionSource], bool, list[str]]:
+    """Deeper source gather for manual topics. Mutates ctx with queries + topic titles."""
+    warnings: list[str] = []
+    out: list[ProductionSource] = []
+
+    # Steering note from title + angle
+    steering = _build_internal_sources(db, project, ctx, seen_hashes)
+    out.extend(steering)
+
+    title = (ctx["opportunity"].get("title") or project.title_snapshot or "").strip()
+    angle = ctx["opportunity"].get("angle_text")
+    queries = derive_manual_search_queries(client, model=model, title=title, angle=angle)
+    ctx["search_queries"] = queries[:MANUAL_MAX_QUERIES]
+
+    thin = False
+    news_added = 0
+    organic_added = 0
+
+    if dataforseo_configured(settings):
+        try:
+            with DataForSEOClient() as dfs:
+                for query in ctx["search_queries"]:
+                    if news_added >= MANUAL_MAX_NEWS_TOTAL:
+                        break
+                    try:
+                        depth = min(8, MANUAL_MAX_NEWS_TOTAL - news_added)
+                        items = dfs.google_news(query, depth=depth)
+                    except Exception as exc:
+                        log.warning("manual_news_failed", query=query, error=str(exc))
+                        warnings.append(f"news:{query[:40]}:{exc}")
+                        continue
+                    for item in items:
+                        if news_added >= MANUAL_MAX_NEWS_TOTAL:
+                            break
+                        title_i = item.get("title") or "Untitled"
+                        url = item.get("url")
+                        excerpt = (item.get("snippet") or "")[:EXCERPT_MAX_CHARS] or None
+                        h = _content_hash("news", url, title_i)
+                        src = _add_source(
+                            db,
+                            project,
+                            seen_hashes=seen_hashes,
+                            content_hash=h,
+                            canonical_url=url,
+                            title=str(title_i)[:500],
+                            publisher=item.get("source") or item.get("domain"),
+                            source_type="journalism",
+                            source_quality="high_quality_secondary",
+                            excerpt=excerpt,
+                            notes=f"DataForSEO news for query: {query[:120]}",
+                            raw_metadata_json={
+                                "provider": "dataforseo",
+                                "kind": "news",
+                                "query": query,
+                                "raw": item,
+                            },
+                        )
+                        if src:
+                            out.append(src)
+                            news_added += 1
+
+                for query in ctx["search_queries"]:
+                    if organic_added >= MANUAL_MAX_ORGANIC_TOTAL:
+                        break
+                    try:
+                        depth = min(8, MANUAL_MAX_ORGANIC_TOTAL - organic_added)
+                        items = dfs.google_organic(query, depth=depth)
+                    except Exception as exc:
+                        log.warning("manual_organic_failed", query=query, error=str(exc))
+                        warnings.append(f"organic:{query[:40]}:{exc}")
+                        continue
+                    for item in items:
+                        if organic_added >= MANUAL_MAX_ORGANIC_TOTAL:
+                            break
+                        title_i = item.get("title") or "Untitled"
+                        url = item.get("url")
+                        excerpt = (item.get("snippet") or "")[:EXCERPT_MAX_CHARS] or None
+                        h = _content_hash("organic", url, title_i)
+                        src = _add_source(
+                            db,
+                            project,
+                            seen_hashes=seen_hashes,
+                            content_hash=h,
+                            canonical_url=url,
+                            title=str(title_i)[:500],
+                            publisher=item.get("source") or item.get("domain"),
+                            source_type="web",
+                            source_quality="high_quality_secondary",
+                            excerpt=excerpt,
+                            notes=f"DataForSEO organic for query: {query[:120]}",
+                            raw_metadata_json={
+                                "provider": "dataforseo",
+                                "kind": "organic",
+                                "query": query,
+                                "raw": item,
+                            },
+                        )
+                        if src:
+                            out.append(src)
+                            organic_added += 1
+        except Exception as exc:
+            log.warning("manual_dataforseo_failed", error=str(exc))
+            thin = True
+            warnings.append(str(exc)[:300])
+    else:
+        thin = True
+        warnings.append("DataForSEO unavailable — manual research is thinner without external web/news")
+
+    # Topic-relevant YouTube competitor titles (not tracked channels)
+    topic_titles = _fetch_topic_competitor_titles(
+        settings,
+        queries=ctx["search_queries"][:MANUAL_YOUTUBE_QUERIES] or [title],
+    )
+    if topic_titles is None:
+        warnings.append("YouTube unavailable — topic competitor landscape skipped")
+        thin = True
+        topic_titles = []
+    ctx["topic_competitor_titles"] = topic_titles
+    if topic_titles:
+        excerpt = "Topic competitor titles (YouTube search):\n" + "\n".join(
+            f"- {t}" for t in topic_titles[:40]
+        )
+        src = _add_source(
+            db,
+            project,
+            seen_hashes=seen_hashes,
+            content_hash=_content_hash("topic_titles", excerpt[:200]),
+            title="Topic competitor title landscape (YouTube)",
+            publisher="youtube",
+            source_type="internal",
+            source_quality="secondary",
+            excerpt=excerpt[:EXCERPT_MAX_CHARS],
+            notes="YouTube search for manual topic — not tracked workspace channels",
+            raw_metadata_json={"kind": "topic_competitor_titles", "count": len(topic_titles)},
+        )
+        if src:
+            out.append(src)
+
+    if news_added == 0 and organic_added == 0:
+        thin = True
+
+    db.flush()
+    return out, thin, warnings
+
+
+def _fetch_topic_competitor_titles(settings: Any, *, queries: list[str]) -> list[str] | None:
+    """Return YouTube search titles for queries, or None if YouTube cannot run."""
+    if not (settings.youtube_api_key or "").strip():
+        return None
+    from app.services.youtube.client import YouTubeAPIError, YouTubeClient
+
+    titles: list[str] = []
+    seen: set[str] = set()
+    try:
+        with YouTubeClient(settings=settings) as yt:
+            for query in queries:
+                q = (query or "").strip()
+                if not q:
+                    continue
+                try:
+                    payload = yt.search_list(
+                        part="snippet",
+                        q=q,
+                        type="video",
+                        maxResults=10,
+                        order="relevance",
+                        relevanceLanguage="en",
+                        safeSearch="moderate",
+                    )
+                except YouTubeAPIError as exc:
+                    log.warning("manual_youtube_search_failed", query=q, error=str(exc))
+                    continue
+                for item in payload.get("items") or []:
+                    snip = item.get("snippet") or {}
+                    t = (snip.get("title") or "").strip()
+                    if not t:
+                        continue
+                    key = t.lower()
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    titles.append(t)
+                    if len(titles) >= 40:
+                        return titles
+    except Exception as exc:
+        log.warning("manual_youtube_unavailable", error=str(exc))
+        return None
+    return titles
+
+
 def _extract_claims(
     client: OpenAIClient,
     *,
@@ -592,7 +833,9 @@ def _extract_claims(
 def _competitor_gap(client: OpenAIClient, *, model: str, ctx: dict[str, Any]) -> dict[str, Any]:
     system = (
         "Analyze competitor coverage gaps for a documentary opportunity. "
-        "Use ONLY the provided workspace intelligence (titles, opportunity notes, evidence). "
+        "Use ONLY the provided context: opportunity notes, evidence, source-derived signals, "
+        "and competitor titles (workspace recent titles and/or topic_competitor_titles). "
+        "Do not invent competitor coverage not grounded in that context. "
         "Return JSON with keys: already_explained, repeatedly_emphasized, audience_asks, "
         "audience_missing, competitors_ignore, research_gaps, original_angle. Arrays of short strings."
     )
