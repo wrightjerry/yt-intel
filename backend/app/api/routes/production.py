@@ -390,9 +390,11 @@ def get_research_progress(
     progress = _research_job_progress(db, ctx.workspace_id, project_id)
     meta = dict(project.metadata_json or {})
     backfill_running = meta.get("claim_backfill_status") == "running"
+    # `research_status=pending` is the default for new projects — only treat as
+    # running when a job exists, or status has moved past idle.
     running = bool(
-        progress
-        or project.research_status in {"pending", "running"}
+        progress is not None
+        or project.research_status == "running"
         or project.status == "researching"
         or getattr(project, "freshness_status", None) == "running"
         or backfill_running

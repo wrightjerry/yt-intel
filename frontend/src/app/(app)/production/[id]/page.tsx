@@ -177,6 +177,24 @@ function voiceUnlocked(project: ProductionProject | null): boolean {
   );
 }
 
+/** True while research is actually in flight — not the default idle `pending`. */
+function researchBusy(
+  project: ProductionProject | null,
+  progress: ResearchProgress | null
+): boolean {
+  if (!project) return false;
+  if (progress?.running) return true;
+  if (project.research_status === "running" || project.status === "researching") return true;
+  if (project.freshness_status === "running") return true;
+  if (
+    (project.metadata_json as { claim_backfill_status?: string } | undefined)
+      ?.claim_backfill_status === "running"
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export default function ProductionDetailPage() {
   const params = useParams();
   const id = typeof params.id === "string" ? params.id : "";
@@ -214,23 +232,22 @@ export default function ProductionDetailPage() {
         setProject(p);
         setSources(s);
         setClaims(c);
-        const backfillRunning =
-          (p.metadata_json as { claim_backfill_status?: string } | undefined)
-            ?.claim_backfill_status === "running";
-        const researchRunning =
-          p.research_status === "running" ||
-          p.research_status === "pending" ||
-          p.status === "researching" ||
-          p.freshness_status === "running" ||
-          backfillRunning;
-        if (researchRunning) {
-          try {
-            const rp = await api.productionResearchProgress(id);
-            setResearchProgress(rp);
-          } catch {
-            setResearchProgress(null);
+        // Always check progress endpoint when research might be queued/running;
+        // idle projects stay `research_status=pending` with no active job.
+        try {
+          const rp = await api.productionResearchProgress(id);
+          setResearchProgress(rp);
+          if (
+            !rp.running &&
+            p.research_status !== "running" &&
+            p.status !== "researching" &&
+            p.freshness_status !== "running" &&
+            (p.metadata_json as { claim_backfill_status?: string } | undefined)
+              ?.claim_backfill_status !== "running"
+          ) {
+            // keep latest snapshot but treat as idle
           }
-        } else {
+        } catch {
           setResearchProgress(null);
         }
         if (scriptUnlocked(p)) {
@@ -287,15 +304,8 @@ export default function ProductionDetailPage() {
 
   useEffect(() => {
     if (!project) return;
-    const backfillRunning =
-      (project.metadata_json as { claim_backfill_status?: string } | undefined)
-        ?.claim_backfill_status === "running";
     const running =
-      project.research_status === "running" ||
-      project.research_status === "pending" ||
-      project.status === "researching" ||
-      project.freshness_status === "running" ||
-      backfillRunning ||
+      researchBusy(project, researchProgress) ||
       project.script_status === "generating" ||
       project.status === "scripting" ||
       project.voice_status === "generating" ||
@@ -303,7 +313,7 @@ export default function ProductionDetailPage() {
     if (!running) return;
     const t = setInterval(() => void load({ soft: true }), 2000);
     return () => clearInterval(t);
-  }, [project, load]);
+  }, [project, researchProgress, load]);
 
   async function onResearch() {
     setBusy(true);
@@ -782,21 +792,11 @@ export default function ProductionDetailPage() {
           <>
             <button
               type="button"
-              disabled={
-                busy ||
-                loading ||
-                project?.research_status === "running" ||
-                project?.research_status === "pending" ||
-                project?.status === "researching"
-              }
+              disabled={busy || loading || researchBusy(project, researchProgress)}
               onClick={() => void onResearch()}
               className="border border-amber/60 bg-amber/10 px-3 py-1.5 font-mono text-[11px] tracking-[0.1em] text-amber transition hover:bg-amber/20 disabled:opacity-40"
             >
-              {project?.research_status === "running" ||
-              project?.research_status === "pending" ||
-              project?.status === "researching"
-                ? "Researching…"
-                : "Run Research"}
+              {researchBusy(project, researchProgress) ? "Researching…" : "Run Research"}
             </button>
             <button
               type="button"
@@ -813,14 +813,7 @@ export default function ProductionDetailPage() {
             </button>
           </>
         )}
-        {stage8aActive &&
-          (project?.research_status === "running" ||
-            project?.research_status === "pending" ||
-            project?.status === "researching" ||
-            project?.freshness_status === "running" ||
-            (project?.metadata_json as { claim_backfill_status?: string } | undefined)
-              ?.claim_backfill_status === "running" ||
-            researchProgress?.running) && (
+        {stage8aActive && researchBusy(project, researchProgress) && (
             <JobProgressBar
               label={
                 researchProgress?.progress?.label ||
@@ -834,18 +827,14 @@ export default function ProductionDetailPage() {
               stage={
                 researchProgress?.progress?.stage
                   ? String(researchProgress.progress.stage)
-                  : project?.research_status === "pending"
-                    ? "queued"
-                    : undefined
+                  : undefined
               }
               percent={stagePercent(
                 researchProgress?.progress?.stage
                   ? String(researchProgress.progress.stage)
-                  : project?.research_status === "pending"
-                    ? "queued"
-                    : undefined,
+                  : undefined,
                 RESEARCH_STAGE_PCT,
-                project?.research_status === "pending" ? 4 : 8
+                8
               )}
               detail={[
                 researchProgress?.progress?.source_count != null
