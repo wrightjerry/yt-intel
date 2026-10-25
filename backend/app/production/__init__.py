@@ -1,5 +1,6 @@
 """Phase 8A production package."""
 
+from app.production.manual import create_project_from_topic
 from app.production.pipeline import (
     approve_for_script,
     create_project,
@@ -21,6 +22,7 @@ __all__ = [
     "approve_for_script",
     "approve_script_revision",
     "create_project",
+    "create_project_from_topic",
     "disable_claim",
     "enqueue_research",
     "enqueue_script_editorial_revise",
