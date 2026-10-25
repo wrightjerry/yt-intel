@@ -590,7 +590,11 @@ export default function ProductionDetailPage() {
         title={project?.title_snapshot || "Production project"}
         description={
           project
-            ? `Status ${project.status} · research ${project.research_status} · script ${
+            ? `${
+                (project.metadata_json as { entry?: string } | undefined)?.entry === "manual"
+                  ? "Manual topic · "
+                  : ""
+              }Status ${project.status} · research ${project.research_status} · script ${
                 project.script_status || "pending"
               } · voice ${project.voice_status || "pending"}${
                 project.original_angle_text ? ` · ${project.original_angle_text.slice(0, 80)}` : ""
@@ -598,6 +602,17 @@ export default function ProductionDetailPage() {
             : "Loading project…"
         }
       />
+
+      {project &&
+        (project.metadata_json as { entry?: string; thin_external_research?: boolean } | undefined)
+          ?.entry === "manual" && (
+          <p className="font-mono text-[10px] tracking-[0.1em] text-amber">
+            Manual topic
+            {(project.metadata_json as { thin_external_research?: boolean }).thin_external_research
+              ? " · thin external research — configure DataForSEO / YouTube for deeper sources"
+              : ""}
+          </p>
+        )}
 
       <nav className="flex flex-wrap gap-1 border-b border-line pb-px" aria-label="Production stages">
         <button
