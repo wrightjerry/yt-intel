@@ -19,6 +19,7 @@ from app.opportunity.constants import DEFAULT_WEIGHT_PROFILE, SCORING_VERSION, W
 from app.opportunity.persist import recompute_opportunities
 from app.opportunity.scoring import combine_opportunity_score, components_from_candidate_row
 from app.market.constants import TAXONOMY_VERSION
+from app.production.constants import SOURCE_KIND_MANUAL
 from app.schemas import (
     OpportunityDetailOut,
     OpportunityEvidenceOut,
@@ -114,7 +115,10 @@ def list_opportunities(
 ):
     if weight_profile not in WEIGHT_PROFILES:
         raise HTTPException(400, f"invalid weight_profile: {weight_profile}")
-    q = db.query(OpportunityCandidate).filter(OpportunityCandidate.workspace_id == ctx.workspace_id)
+    q = db.query(OpportunityCandidate).filter(
+        OpportunityCandidate.workspace_id == ctx.workspace_id,
+        OpportunityCandidate.primary_source_kind != SOURCE_KIND_MANUAL,
+    )
     if min_confidence is not None:
         q = q.filter(OpportunityCandidate.confidence_score >= min_confidence)
     if generality:
