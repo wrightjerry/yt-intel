@@ -25,6 +25,7 @@ from app.models import (
     ProductionSource,
 )
 from app.production.claim_backfill import enqueue_claim_backfill, reject_claim
+from app.production.manual import create_project_from_topic
 from app.production.pipeline import (
     RESEARCH_STAGE_LABELS,
     approve_for_script,
@@ -55,6 +56,11 @@ router = APIRouter(tags=["production"])
 
 class CreateProjectIn(BaseModel):
     opportunity_id: str = Field(min_length=1)
+
+
+class CreateFromTopicIn(BaseModel):
+    title: str = Field(min_length=1)
+    angle: str | None = None
 
 
 class ProductionProjectOut(BaseModel):
@@ -282,6 +288,21 @@ def post_create_project(
         project = create_project(db, ctx.workspace_id, body.opportunity_id)
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
+    return _project_out(project)
+
+
+@router.post("/production/projects/from-topic", response_model=ProductionProjectOut)
+def post_create_project_from_topic(
+    body: CreateFromTopicIn,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    try:
+        project = create_project_from_topic(
+            db, ctx.workspace_id, title=body.title, angle=body.angle
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     return _project_out(project)
 
 
