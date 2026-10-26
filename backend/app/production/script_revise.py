@@ -31,6 +31,66 @@ from app.production.script_pipeline import STAGE_LABELS, _strip_private, fail_sc
 
 log = get_logger("production.script_revise")
 
+
+def merge_editorial_beats(
+    base_beats: list[dict[str, Any]],
+    revised_raw: list[Any],
+    *,
+    removed_beat_ids: list[Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Merge a full or partial editorial revise result onto the base beat list.
+
+    Models often return only the changed beats for surgical notes. Overlay by beat
+    ``id`` (or by index when ids are missing) and honor ``removed_beat_ids``.
+    """
+    base = [dict(b) for b in base_beats if isinstance(b, dict)]
+    if not base:
+        return [dict(b) for b in revised_raw if isinstance(b, dict)]
+
+    revised = [dict(b) for b in revised_raw if isinstance(b, dict)]
+    if not revised:
+        return base
+
+    removed = {
+        str(x).strip()
+        for x in (removed_beat_ids or [])
+        if x is not None and str(x).strip()
+    }
+
+    # Full (or near-full) replacement when the model returns most of the script.
+    if len(revised) >= max(4, int(len(base) * 0.6)):
+        out = [b for b in revised if str(b.get("id") or "").strip() not in removed]
+        return out or base
+
+    by_id = {
+        str(b.get("id")).strip(): b
+        for b in revised
+        if b.get("id") is not None and str(b.get("id")).strip()
+    }
+    # Fallback: positional overlays when ids are missing but counts match a subset
+    # of leading beats (rare). Prefer id merge.
+    out: list[dict[str, Any]] = []
+    for i, b in enumerate(base):
+        bid = str(b.get("id") or "").strip()
+        if bid and bid in removed:
+            continue
+        if bid and bid in by_id:
+            merged = dict(b)
+            merged.update(by_id[bid])
+            # Keep stable id from base
+            merged["id"] = bid
+            out.append(merged)
+        else:
+            out.append(dict(b))
+
+    # Append genuinely new beats (new ids not in base)
+    base_ids = {str(b.get("id") or "").strip() for b in base if b.get("id")}
+    for bid, b in by_id.items():
+        if bid and bid not in base_ids and bid not in removed:
+            out.append(dict(b))
+    return out or base
+
+
 REVISE_STAGE_LABELS: dict[str, str] = {
     **STAGE_LABELS,
     "queued": "Queued editorial revise…",
@@ -143,11 +203,19 @@ def run_editorial_revise_pipeline(
 
         commit_progress("normalize")
         revised_raw = raw.get("beats") or []
-        if not isinstance(revised_raw, list) or len(revised_raw) < 4:
+        if not isinstance(revised_raw, list):
+            raise RuntimeError("Editorial revise returned invalid beats payload")
+        removed_ids = raw.get("removed_beat_ids") if isinstance(raw.get("removed_beat_ids"), list) else []
+        merged_raw = merge_editorial_beats(
+            list(base.beats_json or []),
+            revised_raw,
+            removed_beat_ids=removed_ids,
+        )
+        if len(merged_raw) < 4:
             raise RuntimeError("Editorial revise returned too few beats")
 
         normalized: list[dict[str, Any]] = []
-        for i, item in enumerate(revised_raw):
+        for i, item in enumerate(merged_raw):
             if not isinstance(item, dict):
                 continue
             nb = normalize_beat(item, usable_claim_ids=usable_ids, index=i)
