@@ -10,9 +10,42 @@ from app.models import (
     DiscoveryCandidate,
     OpportunityCandidate,
     OpportunityEvidence,
+    ProductionProject,
     Video,
 )
 from app.market.join import _workspace_channels
+from app.production.manual import project_manual_angle
+
+
+def pack_manual_context(
+    db: Session,
+    workspace_id: str,
+    project: ProductionProject,
+    opportunity: OpportunityCandidate,
+) -> dict[str, Any]:
+    """Context for manual-topic research — no tracked-channel competitor titles."""
+    angle = project_manual_angle(project, opportunity)
+    return {
+        "opportunity": {
+            "id": opportunity.id,
+            "title": opportunity.title or project.title_snapshot,
+            "angle_text": angle,
+            "primary_source_kind": opportunity.primary_source_kind,
+            "gap_kinds": list(opportunity.gap_kinds or []),
+            "differentiation_notes": list(opportunity.differentiation_notes or []),
+            "negatives": list(opportunity.negatives or []),
+            "components_json": opportunity.components_json or {},
+            "opportunity_score": None,
+            "confidence_score": None,
+        },
+        "evidence": [],
+        "discovery": [],
+        "recent_competitor_titles": [],
+        "topic_competitor_titles": [],
+        "channel_count": 0,
+        "entry": "manual",
+        "search_queries": [],
+    }
 
 
 def pack_opportunity_context(db: Session, workspace_id: str, opportunity_id: str) -> dict[str, Any]:

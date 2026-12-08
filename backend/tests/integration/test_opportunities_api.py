@@ -363,3 +363,69 @@ def test_opportunities_watch_and_history_append(db):
         )
         db.delete(w)
         db.commit()
+
+
+@pytest.mark.integration
+def test_opportunities_list_excludes_manual_shim(db):
+    w = Workspace(id=str(uuid4()), name="Opp Manual Hide")
+    db.add(w)
+    db.flush()
+    now = datetime.now(timezone.utc)
+    scored = OpportunityCandidate(
+        id=str(uuid4()),
+        workspace_id=w.id,
+        canonical_key="scored",
+        title="Scored opportunity",
+        primary_source_kind="demand_theme",
+        primary_source_ref="t1",
+        gap_kinds=["audience_gap"],
+        opportunity_score=80.0,
+        confidence_score=70.0,
+        weight_profile="balanced",
+        channel_count=1,
+        evidence_n=2,
+        negatives=[],
+        differentiation_notes=[],
+        components_json={},
+        taxonomy_version=TAXONOMY_VERSION,
+        scoring_version=SCORING_VERSION,
+        calculated_at=now,
+    )
+    manual = OpportunityCandidate(
+        id=str(uuid4()),
+        workspace_id=w.id,
+        canonical_key="manual-shim",
+        title="Manual topic shim",
+        primary_source_kind="manual",
+        primary_source_ref="manual:x",
+        gap_kinds=[],
+        opportunity_score=None,
+        confidence_score=None,
+        weight_profile="balanced",
+        channel_count=0,
+        evidence_n=0,
+        negatives=[],
+        differentiation_notes=[],
+        components_json={"entry": "manual"},
+        taxonomy_version="manual-v1",
+        scoring_version="manual-v1",
+        calculated_at=now,
+    )
+    db.add_all([scored, manual])
+    db.commit()
+
+    try:
+        with _client(db, w.id) as client:
+            r = client.get("/api/opportunities")
+            assert r.status_code == 200
+            titles = [i["title"] for i in r.json()["items"]]
+            assert titles == ["Scored opportunity"]
+            assert "Manual topic shim" not in titles
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_workspace_context, None)
+        db.query(OpportunityCandidate).filter(
+            OpportunityCandidate.id.in_([scored.id, manual.id])
+        ).delete(synchronize_session=False)
+        db.delete(w)
+        db.commit()

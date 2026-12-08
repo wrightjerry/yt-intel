@@ -4,6 +4,38 @@ from __future__ import annotations
 
 from app.config import Settings
 from app.production.script_passes.editorial_revise import run_editorial_revise
+from app.production.script_revise import merge_editorial_beats
+
+
+def test_merge_editorial_beats_overlays_partial_return():
+    base = [
+        {"id": "b1", "narration": "One", "beat_role": "hook"},
+        {"id": "b2", "narration": "Two", "beat_role": "setup"},
+        {"id": "b3", "narration": "Three billions of dollars", "beat_role": "evidence"},
+        {"id": "b4", "narration": "Four exactly who", "beat_role": "payoff"},
+    ]
+    partial = [
+        {"id": "b3", "narration": "Three without scale hype", "beat_role": "evidence"},
+        {"id": "b4", "narration": "Four with softer close", "beat_role": "payoff"},
+    ]
+    merged = merge_editorial_beats(base, partial)
+    assert len(merged) == 4
+    assert merged[0]["narration"] == "One"
+    assert merged[2]["narration"] == "Three without scale hype"
+    assert merged[3]["narration"] == "Four with softer close"
+
+
+def test_merge_editorial_beats_honors_removed_ids():
+    base = [
+        {"id": "b1", "narration": "One"},
+        {"id": "b2", "narration": "Two"},
+        {"id": "b3", "narration": "Three"},
+        {"id": "b4", "narration": "Four"},
+    ]
+    merged = merge_editorial_beats(base, [{"id": "b2", "narration": "Two revised"}], removed_beat_ids=["b3"])
+    assert [b["id"] for b in merged] == ["b1", "b2", "b4"]
+    assert merged[1]["narration"] == "Two revised"
+
 
 
 class FakeCompleter:

@@ -32,6 +32,104 @@ function asList(val: unknown): string[] {
   return val.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).filter(Boolean);
 }
 
+/** Ordered 8A research stages → approximate completion (worker updates stage as it advances). */
+const RESEARCH_STAGE_PCT: Record<string, number> = {
+  queued: 4,
+  context: 12,
+  sources: 28,
+  claims: 42,
+  freshness: 55,
+  competitor: 68,
+  brief: 80,
+  architecture: 90,
+  creative: 90,
+  done: 100,
+  failed: 100,
+};
+
+const SCRIPT_STAGE_PCT: Record<string, number> = {
+  queued: 3,
+  architect: 10,
+  beats: 22,
+  chapters: 35,
+  titles: 45,
+  story_edit: 55,
+  retention_edit: 62,
+  critic: 70,
+  revise: 78,
+  claim_check: 85,
+  originality: 90,
+  voice_rhythm: 94,
+  duration: 97,
+  load: 15,
+  editorial: 50,
+  normalize: 75,
+  done: 100,
+  failed: 100,
+};
+
+function stagePercent(stage: string | undefined, map: Record<string, number>, fallback = 8): number {
+  if (!stage) return fallback;
+  return map[stage] ?? fallback;
+}
+
+function JobProgressBar({
+  label,
+  stage,
+  percent,
+  detail,
+  failed,
+}: {
+  label: string;
+  stage?: string;
+  percent: number;
+  detail?: string;
+  failed?: boolean;
+}) {
+  const pct = Math.max(0, Math.min(100, Math.round(percent)));
+  const barClass = failed
+    ? "bg-rose-500"
+    : pct >= 100
+      ? "bg-amber"
+      : "bg-amber animate-pulse";
+  return (
+    <div className="w-full border border-amber/50 bg-ink/40 px-3 py-2.5 space-y-2" role="status">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className={`font-mono text-[10px] ${failed ? "text-rose-300" : "text-amber"}`}>
+          {label}
+        </p>
+        <p className="font-mono text-[10px] text-mute tabular-nums">{pct}%</p>
+      </div>
+      <div
+        className="h-1.5 w-full overflow-hidden border border-line/80 bg-ink"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-label={label}
+      >
+        <div
+          className={`h-full transition-[width] duration-500 ease-out ${barClass}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      {(stage || detail) && (
+        <p className="font-mono text-[10px] text-mute">
+          {stage ? <>Stage: {stage}</> : null}
+          {stage && detail ? " · " : null}
+          {detail}
+        </p>
+      )}
+      {pct < 100 && !failed && (
+        <p className="font-mono text-[10px] text-mute/80">
+          Bar advances when the worker reports a new stage. If it sits still for several minutes,
+          check the worker / API keys.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function briefField(brief: Record<string, unknown> | null, key: string): string {
   if (!brief) return "—";
   const v = brief[key];
@@ -79,6 +177,24 @@ function voiceUnlocked(project: ProductionProject | null): boolean {
   );
 }
 
+/** True while research is actually in flight — not the default idle `pending`. */
+function researchBusy(
+  project: ProductionProject | null,
+  progress: ResearchProgress | null
+): boolean {
+  if (!project) return false;
+  if (progress?.running) return true;
+  if (project.research_status === "running" || project.status === "researching") return true;
+  if (project.freshness_status === "running") return true;
+  if (
+    (project.metadata_json as { claim_backfill_status?: string } | undefined)
+      ?.claim_backfill_status === "running"
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export default function ProductionDetailPage() {
   const params = useParams();
   const id = typeof params.id === "string" ? params.id : "";
@@ -116,23 +232,22 @@ export default function ProductionDetailPage() {
         setProject(p);
         setSources(s);
         setClaims(c);
-        const backfillRunning =
-          (p.metadata_json as { claim_backfill_status?: string } | undefined)
-            ?.claim_backfill_status === "running";
-        const researchRunning =
-          p.research_status === "running" ||
-          p.research_status === "pending" ||
-          p.status === "researching" ||
-          p.freshness_status === "running" ||
-          backfillRunning;
-        if (researchRunning) {
-          try {
-            const rp = await api.productionResearchProgress(id);
-            setResearchProgress(rp);
-          } catch {
-            setResearchProgress(null);
+        // Always check progress endpoint when research might be queued/running;
+        // idle projects stay `research_status=pending` with no active job.
+        try {
+          const rp = await api.productionResearchProgress(id);
+          setResearchProgress(rp);
+          if (
+            !rp.running &&
+            p.research_status !== "running" &&
+            p.status !== "researching" &&
+            p.freshness_status !== "running" &&
+            (p.metadata_json as { claim_backfill_status?: string } | undefined)
+              ?.claim_backfill_status !== "running"
+          ) {
+            // keep latest snapshot but treat as idle
           }
-        } else {
+        } catch {
           setResearchProgress(null);
         }
         if (scriptUnlocked(p)) {
@@ -189,15 +304,8 @@ export default function ProductionDetailPage() {
 
   useEffect(() => {
     if (!project) return;
-    const backfillRunning =
-      (project.metadata_json as { claim_backfill_status?: string } | undefined)
-        ?.claim_backfill_status === "running";
     const running =
-      project.research_status === "running" ||
-      project.research_status === "pending" ||
-      project.status === "researching" ||
-      project.freshness_status === "running" ||
-      backfillRunning ||
+      researchBusy(project, researchProgress) ||
       project.script_status === "generating" ||
       project.status === "scripting" ||
       project.voice_status === "generating" ||
@@ -205,7 +313,7 @@ export default function ProductionDetailPage() {
     if (!running) return;
     const t = setInterval(() => void load({ soft: true }), 2000);
     return () => clearInterval(t);
-  }, [project, load]);
+  }, [project, researchProgress, load]);
 
   async function onResearch() {
     setBusy(true);
@@ -590,7 +698,11 @@ export default function ProductionDetailPage() {
         title={project?.title_snapshot || "Production project"}
         description={
           project
-            ? `Status ${project.status} · research ${project.research_status} · script ${
+            ? `${
+                (project.metadata_json as { entry?: string } | undefined)?.entry === "manual"
+                  ? "Manual topic · "
+                  : ""
+              }Status ${project.status} · research ${project.research_status} · script ${
                 project.script_status || "pending"
               } · voice ${project.voice_status || "pending"}${
                 project.original_angle_text ? ` · ${project.original_angle_text.slice(0, 80)}` : ""
@@ -598,6 +710,17 @@ export default function ProductionDetailPage() {
             : "Loading project…"
         }
       />
+
+      {project &&
+        (project.metadata_json as { entry?: string; thin_external_research?: boolean } | undefined)
+          ?.entry === "manual" && (
+          <p className="font-mono text-[10px] tracking-[0.1em] text-amber">
+            Manual topic
+            {(project.metadata_json as { thin_external_research?: boolean }).thin_external_research
+              ? " · thin external research — configure DataForSEO / YouTube for deeper sources"
+              : ""}
+          </p>
+        )}
 
       <nav className="flex flex-wrap gap-1 border-b border-line pb-px" aria-label="Production stages">
         <button
@@ -669,21 +792,11 @@ export default function ProductionDetailPage() {
           <>
             <button
               type="button"
-              disabled={
-                busy ||
-                loading ||
-                project?.research_status === "running" ||
-                project?.research_status === "pending" ||
-                project?.status === "researching"
-              }
+              disabled={busy || loading || researchBusy(project, researchProgress)}
               onClick={() => void onResearch()}
               className="border border-amber/60 bg-amber/10 px-3 py-1.5 font-mono text-[11px] tracking-[0.1em] text-amber transition hover:bg-amber/20 disabled:opacity-40"
             >
-              {project?.research_status === "running" ||
-              project?.research_status === "pending" ||
-              project?.status === "researching"
-                ? "Researching…"
-                : "Run Research"}
+              {researchBusy(project, researchProgress) ? "Researching…" : "Run Research"}
             </button>
             <button
               type="button"
@@ -700,36 +813,44 @@ export default function ProductionDetailPage() {
             </button>
           </>
         )}
-        {stage8aActive &&
-          (project?.research_status === "running" ||
-            project?.research_status === "pending" ||
-            project?.status === "researching" ||
-            project?.freshness_status === "running" ||
-            (project?.metadata_json as { claim_backfill_status?: string } | undefined)
-              ?.claim_backfill_status === "running" ||
-            researchProgress?.running) && (
-            <div className="w-full border border-amber/50 bg-ink/40 px-3 py-2 space-y-1">
-              <p className="font-mono text-[10px] text-amber">
-                {researchProgress?.progress?.label ||
-                  ((project?.metadata_json as { claim_backfill_status?: string } | undefined)
-                    ?.claim_backfill_status === "running"
-                    ? "Running targeted claim research…"
-                    : project?.freshness_status === "running"
-                      ? "Revalidating claim freshness…"
-                      : "Running 8A research…")}
-              </p>
-              {researchProgress?.progress?.stage && (
-                <p className="font-mono text-[10px] text-mute">
-                  Stage: {String(researchProgress.progress.stage)}
-                  {researchProgress.progress.source_count != null && (
-                    <> · sources {String(researchProgress.progress.source_count)}</>
-                  )}
-                  {researchProgress.progress.claim_count != null && (
-                    <> · claims {String(researchProgress.progress.claim_count)}</>
-                  )}
-                </p>
+        {stage8aActive && researchBusy(project, researchProgress) && (
+            <JobProgressBar
+              label={
+                researchProgress?.progress?.label ||
+                ((project?.metadata_json as { claim_backfill_status?: string } | undefined)
+                  ?.claim_backfill_status === "running"
+                  ? "Running targeted claim research…"
+                  : project?.freshness_status === "running"
+                    ? "Revalidating claim freshness…"
+                    : "Running 8A research…")
+              }
+              stage={
+                researchProgress?.progress?.stage
+                  ? String(researchProgress.progress.stage)
+                  : undefined
+              }
+              percent={stagePercent(
+                researchProgress?.progress?.stage
+                  ? String(researchProgress.progress.stage)
+                  : undefined,
+                RESEARCH_STAGE_PCT,
+                8
               )}
-            </div>
+              detail={[
+                researchProgress?.progress?.source_count != null
+                  ? `sources ${String(researchProgress.progress.source_count)}`
+                  : null,
+                researchProgress?.progress?.claim_count != null
+                  ? `claims ${String(researchProgress.progress.claim_count)}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              failed={
+                researchProgress?.progress?.stage === "failed" ||
+                project?.research_status === "failed"
+              }
+            />
           )}
         {stage8bActive && (
           <>
@@ -1129,30 +1250,33 @@ export default function ProductionDetailPage() {
             </p>
           )}
           {!revision && project?.script_status === "generating" && (
-            <div className="border border-amber/50 bg-ink/40 px-3 py-2 space-y-1">
-              <p className="font-mono text-[10px] text-amber">
-                {scriptProgress?.progress?.label ||
-                  (scriptProgress?.progress?.job_type === "revise_script"
-                    ? "Revising script…"
-                    : "Generating long-form script (multi-pass)…")}
-              </p>
-              {scriptProgress?.progress?.stage && (
-                <p className="font-mono text-[10px] text-mute">
-                  Stage: {String(scriptProgress.progress.stage)}
-                  {scriptProgress.progress.chapter != null &&
-                    scriptProgress.progress.total != null && (
-                      <>
-                        {" "}
-                        · chapter {String(scriptProgress.progress.chapter)} /{" "}
-                        {String(scriptProgress.progress.total)}
-                      </>
-                    )}
-                </p>
+            <JobProgressBar
+              label={
+                scriptProgress?.progress?.label ||
+                (scriptProgress?.progress?.job_type === "revise_script"
+                  ? "Revising script…"
+                  : "Generating long-form script (multi-pass)…")
+              }
+              stage={
+                scriptProgress?.progress?.stage
+                  ? String(scriptProgress.progress.stage)
+                  : undefined
+              }
+              percent={stagePercent(
+                scriptProgress?.progress?.stage
+                  ? String(scriptProgress.progress.stage)
+                  : undefined,
+                SCRIPT_STAGE_PCT,
+                6
               )}
-              <p className="font-mono text-[10px] text-mute">
-                This usually takes several minutes — stages update live.
-              </p>
-            </div>
+              detail={
+                scriptProgress?.progress?.chapter != null &&
+                scriptProgress.progress.total != null
+                  ? `chapter ${String(scriptProgress.progress.chapter)} / ${String(scriptProgress.progress.total)}`
+                  : "Usually several minutes — bar advances per pipeline stage"
+              }
+              failed={scriptProgress?.progress?.stage === "failed"}
+            />
           )}
           {revision && (
             <>
@@ -1261,28 +1385,31 @@ export default function ProductionDetailPage() {
                 );
               })()}
               {project?.script_status === "generating" && (
-                <div className="border border-amber/50 bg-ink/40 px-3 py-2 space-y-1">
-                  <p className="font-mono text-[10px] text-amber">
-                    {scriptProgress?.progress?.label ||
-                      "Generating long-form script (multi-pass)…"}
-                  </p>
-                  {scriptProgress?.progress?.stage && (
-                    <p className="font-mono text-[10px] text-mute">
-                      Stage: {String(scriptProgress.progress.stage)}
-                      {scriptProgress.progress.chapter != null &&
-                        scriptProgress.progress.total != null && (
-                          <>
-                            {" "}
-                            · chapter {String(scriptProgress.progress.chapter)} /{" "}
-                            {String(scriptProgress.progress.total)}
-                          </>
-                        )}
-                    </p>
+                <JobProgressBar
+                  label={
+                    scriptProgress?.progress?.label ||
+                    "Generating long-form script (multi-pass)…"
+                  }
+                  stage={
+                    scriptProgress?.progress?.stage
+                      ? String(scriptProgress.progress.stage)
+                      : undefined
+                  }
+                  percent={stagePercent(
+                    scriptProgress?.progress?.stage
+                      ? String(scriptProgress.progress.stage)
+                      : undefined,
+                    SCRIPT_STAGE_PCT,
+                    6
                   )}
-                  <p className="font-mono text-[10px] text-mute">
-                    This usually takes several minutes — stages update live.
-                  </p>
-                </div>
+                  detail={
+                    scriptProgress?.progress?.chapter != null &&
+                    scriptProgress.progress.total != null
+                      ? `chapter ${String(scriptProgress.progress.chapter)} / ${String(scriptProgress.progress.total)}`
+                      : undefined
+                  }
+                  failed={scriptProgress?.progress?.stage === "failed"}
+                />
               )}
               {draftBeats.map((b, i) => (
                 <div key={`${b.id || "beat"}-${i}`} className="border border-line/80 px-3 py-2">

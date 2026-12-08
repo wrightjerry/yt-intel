@@ -1422,6 +1422,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ opportunity_id: opportunityId }),
     }),
+  productionCreateFromTopic: (body: { title: string; angle?: string | null }) =>
+    request<ProductionProject>("/api/production/projects/from-topic", {
+      method: "POST",
+      body: JSON.stringify({
+        title: body.title,
+        angle: body.angle?.trim() ? body.angle.trim() : null,
+      }),
+    }),
   productionProject: (id: string) =>
     request<ProductionProject>(`/api/production/projects/${encodeURIComponent(id)}`),
   productionResearch: (id: string) =>

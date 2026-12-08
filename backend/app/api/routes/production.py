@@ -25,6 +25,7 @@ from app.models import (
     ProductionSource,
 )
 from app.production.claim_backfill import enqueue_claim_backfill, reject_claim
+from app.production.manual import create_project_from_topic
 from app.production.pipeline import (
     RESEARCH_STAGE_LABELS,
     approve_for_script,
@@ -55,6 +56,11 @@ router = APIRouter(tags=["production"])
 
 class CreateProjectIn(BaseModel):
     opportunity_id: str = Field(min_length=1)
+
+
+class CreateFromTopicIn(BaseModel):
+    title: str = Field(min_length=1)
+    angle: str | None = None
 
 
 class ProductionProjectOut(BaseModel):
@@ -285,6 +291,21 @@ def post_create_project(
     return _project_out(project)
 
 
+@router.post("/production/projects/from-topic", response_model=ProductionProjectOut)
+def post_create_project_from_topic(
+    body: CreateFromTopicIn,
+    db: Session = Depends(get_db),
+    ctx: WorkspaceContext = Depends(get_workspace_context),
+):
+    try:
+        project = create_project_from_topic(
+            db, ctx.workspace_id, title=body.title, angle=body.angle
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _project_out(project)
+
+
 @router.get("/production/projects/{project_id}", response_model=ProductionProjectOut)
 def get_project(
     project_id: str,
@@ -369,9 +390,11 @@ def get_research_progress(
     progress = _research_job_progress(db, ctx.workspace_id, project_id)
     meta = dict(project.metadata_json or {})
     backfill_running = meta.get("claim_backfill_status") == "running"
+    # `research_status=pending` is the default for new projects — only treat as
+    # running when a job exists, or status has moved past idle.
     running = bool(
-        progress
-        or project.research_status in {"pending", "running"}
+        progress is not None
+        or project.research_status == "running"
         or project.status == "researching"
         or getattr(project, "freshness_status", None) == "running"
         or backfill_running

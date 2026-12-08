@@ -1,8 +1,8 @@
 # yt-intel
 
-YouTube competitive intelligence engine for reverse-engineering finance / business documentary channels.
+YouTube competitive intelligence engine for reverse-engineering what makes channels and videos work—from public data only.
 
-This is **not** a generic analytics dashboard. It does not claim CTR, retention, RPM, or impressions. Those are not public.
+Ingest competitors, score channel-relative performance, mine transcripts and comments for demand, extract content/title/thumbnail patterns, then surface research-backed opportunities. This is **not** a generic analytics dashboard. It does not claim CTR, retention, RPM, or impressions. Those are not public.
 
 > APIs determine facts. Statistics determine anomalies. AI determines patterns. Humans determine strategy.
 

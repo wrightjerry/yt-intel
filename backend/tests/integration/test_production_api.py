@@ -313,3 +313,39 @@ def test_research_job_persists_sources_claims_brief(db, monkeypatch):
         app.dependency_overrides.pop(get_workspace_context, None)
         get_settings.cache_clear()
         _cleanup(db, w.id)
+
+
+@pytest.mark.integration
+def test_create_project_from_topic(db):
+    w = Workspace(id=str(uuid4()), name="Prod Manual Topic")
+    db.add(w)
+    db.commit()
+
+    try:
+        with _client(db, w.id) as client:
+            r = client.post(
+                "/api/production/projects/from-topic",
+                json={
+                    "title": "Why credit card debt feels endless",
+                    "angle": "psychology of minimum payments",
+                },
+            )
+            assert r.status_code == 200, r.text
+            body = r.json()
+            assert body["title_snapshot"] == "Why credit card debt feels endless"
+            assert body["metadata_json"]["entry"] == "manual"
+            assert body["metadata_json"]["manual_angle"] == "psychology of minimum payments"
+
+            opp = db.get(OpportunityCandidate, body["opportunity_candidate_id"])
+            assert opp is not None
+            assert opp.primary_source_kind == "manual"
+
+            r = client.post(
+                "/api/production/projects/from-topic",
+                json={"title": "Short"},
+            )
+            assert r.status_code == 400
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_workspace_context, None)
+        _cleanup(db, w.id)
